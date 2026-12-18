@@ -145,9 +145,7 @@ func _ready() -> void:
 		_opt_tex("res://art/bushes/silver.png"),
 		_opt_tex("res://art/bushes/gold.png"),
 	]
-	cat_tex.clear()
-	for coat in ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]:
-		cat_tex.append(_opt_tex("res://art/pets/%s.png" % coat))
+	cat_tex = _load_cats()
 	icon_heart = _opt_tex("res://art/icons/heart.png")
 	icon_swords = _opt_tex("res://art/icons/swords.png")
 	icon_shield = _opt_tex("res://art/icons/shield.png")
@@ -247,7 +245,33 @@ func _opt_tex(path: String) -> Texture2D:
 	var res: Resource = load(path)
 	if res is Texture2D:
 		return res
-	return null
+	return _png_bytes(path)
+
+func _png_bytes(path: String) -> Texture2D:
+	if not FileAccess.file_exists(path):
+		return null
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 8 or bytes[0] != 137:
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(bytes) != OK or img.get_width() < 1:
+		return null
+	return ImageTexture.create_from_image(img)
+
+func _load_cats() -> Array:
+	var coats: Array = ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]
+	var helper = null
+	if ResourceLoader.exists("res://world/cat_art.gd"):
+		var packed: Resource = load("res://world/cat_art.gd")
+		if packed is GDScript and (packed as GDScript).can_instantiate():
+			helper = (packed as GDScript).new()
+	var out: Array = []
+	for coat in coats:
+		var tex: Texture2D = _png_bytes("res://art/pets/%s.png" % str(coat))
+		if tex == null and helper != null:
+			tex = helper.make(str(coat))
+		out.append(tex)
+	return out
 
 func _draw_field() -> void:
 	_paint(tex_field)
@@ -631,9 +655,11 @@ func _cat_sprite(pet_id: int) -> Texture2D:
 func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1) -> void:
 	var tex := _cat_sprite(pet_id)
 	if tex != null:
-		var px := 80.0
+		var px := 112.0
 		if scale >= 2.5:
-			px = 120.0
+			px = 128.0
+		elif scale < 1.5:
+			px = 72.0
 		draw_texture_rect(tex, Rect2(pos.x - px * 0.5, pos.y - px * 0.62, px, px), false)
 		return
 	var color := Game.color_of(color_index)
