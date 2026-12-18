@@ -1128,7 +1128,7 @@ func _animal_at(pos: Vector2) -> int:
 		var animal: Dictionary = alive[i]
 		if not animal["alive"]:
 			continue
-		if pos.distance_to(Vector2(float(animal["x"]), float(animal["y"]))) <= 44.0:
+		if pos.distance_to(Vector2(float(animal["x"]), float(animal["y"]))) <= 50.0:
 			return i
 	return -1
 

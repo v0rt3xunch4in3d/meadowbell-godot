@@ -145,13 +145,9 @@ func _ready() -> void:
 		_opt_tex("res://art/bushes/silver.png"),
 		_opt_tex("res://art/bushes/gold.png"),
 	]
-	cat_tex = [
-		_opt_tex("res://art/pets/cream.png"),
-		_opt_tex("res://art/pets/spotted.png"),
-		_opt_tex("res://art/pets/sleepy.png"),
-		_opt_tex("res://art/pets/space.png"),
-		_opt_tex("res://art/pets/fancy.png"),
-	]
+	cat_tex.clear()
+	for coat in ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]:
+		cat_tex.append(_opt_tex("res://art/pets/%s.png" % coat))
 	icon_heart = _opt_tex("res://art/icons/heart.png")
 	icon_swords = _opt_tex("res://art/icons/swords.png")
 	icon_shield = _opt_tex("res://art/icons/shield.png")
@@ -373,10 +369,10 @@ func _draw_battle() -> void:
 		var pet_id: int = int(party[i])
 		if pet_id >= 0 and pet_id < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet_id]
-			_draw_creature(spot, int(creature["color"]), 3.0)
-			_draw_rarity_text(spot + Vector2(-40, 36), str(creature["name"]).substr(0, 12), int(creature["rarity"]), 16)
-			draw_string(ThemeDB.fallback_font, spot + Vector2(-40, 56), "Lv %d" % Game.pet_level(pet_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f4efe2"))
-		_hp_bar(spot + Vector2(-46, 68), int(hp[i]), int(mx[i]))
+			_draw_creature(spot, int(creature["color"]), 3.0, pet_id)
+			_draw_rarity_text(spot + Vector2(-48, 72), str(creature["name"]).substr(0, 12), int(creature["rarity"]), 16)
+			draw_string(ThemeDB.fallback_font, spot + Vector2(-48, 92), "Lv %d" % Game.pet_level(pet_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f4efe2"))
+		_hp_bar(spot + Vector2(-48, 104), int(hp[i]), int(mx[i]))
 	var enemy: Dictionary = Game._enemy(int(battle.get("tier", 1)), str(battle.get("mode", "active")))
 	var foe := Vector2(980, 300)
 	draw_rect(Rect2(foe + Vector2(-28, -10), Vector2(56, 40)), Color("8a6238"))
@@ -509,7 +505,7 @@ func _draw_drill() -> void:
 			continue
 		var hop := 8.0 if int(Time.get_ticks_msec() / 140 + i * 40) % 2 == 0 else 0.0
 		var creature: Dictionary = Game.creatures[pet_id]
-		_draw_creature(Vector2(180 + i * 70, 390 - hop), int(creature["color"]), 2.2, pet_id)
+		_draw_creature(Vector2(150 + i * 110, 400 - hop), int(creature["color"]), 2.2, pet_id)
 
 func _tick_beat(delta: float) -> void:
 	if Game.save.is_empty():
@@ -607,27 +603,39 @@ func _draw_spa() -> void:
 		var open_bed: bool = i < Game.bed_count()
 		if pet < 0 and not open_bed:
 			continue
-		var spot := Vector2(700, 108 + i * 58)
+		var spot := Vector2(700, 96 + i * 74)
 		draw_rect(Rect2(spot + Vector2(0, 8), Vector2(200, 28)), Color("6a4a32"))
 		if pet >= 0 and pet < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet]
 			_draw_creature(spot + Vector2(28, 18), int(creature["color"]), 1.2, pet)
 			var left: int = Game.seconds_left(pet)
-			draw_string(ThemeDB.fallback_font, spot + Vector2(52, 6), _clock(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f6e27a"))
-			_draw_rarity_text(spot + Vector2(52, 28), str(creature["name"]).substr(0, 16), int(creature["rarity"]), 14)
+			draw_string(ThemeDB.fallback_font, spot + Vector2(90, 6), _clock(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f6e27a"))
+			_draw_rarity_text(spot + Vector2(90, 28), str(creature["name"]).substr(0, 14), int(creature["rarity"]), 14)
 		else:
 			draw_string(ThemeDB.fallback_font, spot + Vector2(16, 28), "Empty bed", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c8b89a"))
 
 func _map_label(pos: Vector2, text: String) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("d7c7a1"))
 
+func _cat_sprite(pet_id: int) -> Texture2D:
+	if pet_id < 0 or pet_id >= Game.creatures.size() or cat_tex.is_empty():
+		return null
+	var creature: Dictionary = Game.creatures[pet_id]
+	if int(creature.get("species", 0)) > 1:
+		return null
+	var color_index: int = int(creature.get("color", 0))
+	if color_index < 0 or color_index >= cat_tex.size():
+		return null
+	return cat_tex[color_index] as Texture2D
+
 func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1) -> void:
-	if pet_id >= 0 and cat_tex.size() > 0:
-		var tex: Texture2D = cat_tex[pet_id % cat_tex.size()] as Texture2D
-		if tex != null:
-			var size := 56.0 * scale / 2.0
-			draw_texture_rect(tex, Rect2(pos.x - size, pos.y - size, size * 2.0, size * 2.0), false)
-			return
+	var tex := _cat_sprite(pet_id)
+	if tex != null:
+		var px := 80.0
+		if scale >= 2.5:
+			px = 120.0
+		draw_texture_rect(tex, Rect2(pos.x - px * 0.5, pos.y - px * 0.62, px, px), false)
+		return
 	var color := Game.color_of(color_index)
 	draw_rect(Rect2(pos + Vector2(-8, -6) * scale, Vector2(16, 12) * scale), color)
 	draw_rect(Rect2(pos + Vector2(-8, -10) * scale, Vector2(4, 4) * scale), color)
@@ -864,10 +872,12 @@ func _build_character() -> void:
 	swap.pressed.connect(_swap_keeper)
 	character_panel.add_child(swap)
 	cat_view = TextureRect.new()
-	cat_view.position = Vector2(200, 140)
-	cat_view.size = Vector2(120, 120)
+	cat_view.position = Vector2(260, 348)
+	cat_view.size = Vector2(200, 170)
 	cat_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	cat_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	cat_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cat_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	character_panel.add_child(cat_view)
 	equip_box = Control.new()
 	equip_box.position = Vector2(200, 78)
@@ -943,10 +953,7 @@ func _show_keeper() -> void:
 	if cat_view == null:
 		return
 	var pet: int = Game.first_caught()
-	if pet >= 0 and cat_tex.size() > 0:
-		cat_view.texture = cat_tex[pet % cat_tex.size()]
-	else:
-		cat_view.texture = null
+	cat_view.texture = _cat_sprite(pet)
 
 func _fill_equips() -> void:
 	if equip_box == null or typeof(Game.save.get("gear")) != TYPE_DICTIONARY:
