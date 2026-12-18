@@ -59,6 +59,7 @@ func _process(delta: float) -> void:
 	if _save_wait > 8.0:
 		_save_wait = 0.0
 		write_save()
+	_tick_field(delta)
 	if at_menu:
 		return
 	if scene_id == "field":
@@ -116,6 +117,9 @@ func click_world(pos: Vector2) -> void:
 		if paper_rect().has_point(pos):
 			workers_open = not workers_open
 			changed.emit()
+	elif scene_id == "tomorrow":
+		if chest_rect().has_point(pos):
+			collect_chest()
 
 func go(next: String) -> void:
 	var lock := region_lock(next)
@@ -354,6 +358,7 @@ func _load_or_new() -> void:
 		if typeof(parsed) == TYPE_DICTIONARY:
 			save = parsed
 			_heal_save()
+			_catch_up_field()
 			return
 	save = _fresh_save()
 	write_save()
@@ -383,6 +388,10 @@ func _fresh_save() -> Dictionary:
 		"crops": _blank_plots(),
 		"battle": _empty_battle(),
 		"hall_workers": _empty_workers(),
+		"field_up": _blank_field_up(),
+		"field_bank": _blank_bank(),
+		"field_seen": Time.get_unix_time_from_system(),
+		"field_paid": Time.get_unix_time_from_system(),
 	}
 
 func _heal_save() -> void:
@@ -399,6 +408,7 @@ func _heal_save() -> void:
 		save["buildings"][0] = 1
 	if not save.has("hall_workers") or typeof(save["hall_workers"]) != TYPE_ARRAY or save["hall_workers"].size() != 10:
 		save["hall_workers"] = _empty_workers()
+	_heal_field()
 	for key in ["achievements", "deed_claimed"]:
 		if not save.has(key):
 			save[key] = []
@@ -806,17 +816,172 @@ func _animal_at(pos: Vector2) -> int:
 	return -1
 
 func bush_tier() -> int:
-	var level := 0
-	if save.has("buildings") and save["buildings"].size() > 5:
-		level = int(save["buildings"][5])
-	return mini(5, 1 + level)
+	return mini(5, 1 + field_rank("bushes"))
 
 func bush_count() -> int:
-	var level := 0
-	if save.has("buildings") and save["buildings"].size() > 5:
-		level = int(save["buildings"][5])
 	var steps: Array[int] = [6, 8, 9, 10, 11, 12]
-	return steps[mini(5, level)]
+	return steps[mini(5, field_rank("bushes"))]
+
+func field_rank(key: String) -> int:
+	var up: Variant = save.get("field_up", {})
+	if typeof(up) != TYPE_DICTIONARY:
+		return 0
+	return int((up as Dictionary).get(key, 0))
+
+func field_cost(key: String, rank: int) -> int:
+	var base := 12
+	if key == "gems" or key == "offline_rate" or key == "offline_hours":
+		base = 24
+	return int(round(float(base) * pow(1.85, float(rank))))
+
+func buy_field(key: String) -> void:
+	if not _field_keys().has(key):
+		return
+	if save["buildings"].size() < 6 or int(save["buildings"][5]) < 1:
+		tell("Build the Field of Tomorrow first.")
+		return
+	var rank := field_rank(key)
+	if rank >= 5:
+		tell("That purchase is already as high as it goes.")
+		return
+	if int(save["buildings"][5]) < rank + 1:
+		tell("Raise the Field of Tomorrow to level %d before that purchase." % (rank + 1))
+		return
+	var cost := field_cost(key, rank)
+	if int(save["treats"]) < cost:
+		tell("That costs %d treats." % cost)
+		return
+	save["treats"] = int(save["treats"]) - cost
+	var up: Dictionary = save["field_up"]
+	up[key] = rank + 1
+	tell("%s is raised." % _field_name(key))
+	changed.emit()
+	write_save()
+
+func chest_rect() -> Rect2:
+	return Rect2(900, 210, 200, 160)
+
+func chest_wait() -> int:
+	var left: float = 300.0 - (Time.get_unix_time_from_system() - float(save.get("field_paid", 0)))
+	return maxi(0, int(ceil(left)))
+
+func collect_chest() -> void:
+	if save["buildings"].size() < 6 or int(save["buildings"][5]) < 1:
+		tell("Build the Field of Tomorrow first.")
+		return
+	var wait := chest_wait()
+	if wait > 0:
+		tell("The chest stays shut for %d:%02d." % [int(wait / 60), wait % 60])
+		return
+	var bank: Dictionary = save["field_bank"]
+	var bits: PackedStringArray = PackedStringArray()
+	var paid := 0
+	for key in ["treats", "gold", "wood", "stone", "gems"]:
+		var whole: int = int(floor(float(bank.get(key, 0))))
+		if whole <= 0:
+			continue
+		save[key] = int(save.get(key, 0)) + whole
+		bank[key] = float(bank.get(key, 0)) - float(whole)
+		bits.append("%d %s" % [whole, key])
+		paid += whole
+	if paid <= 0:
+		tell("The chest is still filling.")
+		return
+	save["field_paid"] = Time.get_unix_time_from_system()
+	tell("Chest: %s" % ", ".join(bits))
+	changed.emit()
+	write_save()
+
+func _tick_field(delta: float) -> void:
+	if save.is_empty() or save["buildings"].size() < 6 or int(save["buildings"][5]) < 1:
+		return
+	_add_bank(delta)
+	save["field_seen"] = Time.get_unix_time_from_system()
+
+func _catch_up_field() -> void:
+	var now: float = Time.get_unix_time_from_system()
+	var seen: float = float(save.get("field_seen", now))
+	var elapsed: float = now - seen
+	if elapsed > 1.0 and save["buildings"].size() > 5 and int(save["buildings"][5]) >= 1:
+		var capped: float = minf(elapsed, _offline_cap())
+		_add_bank(capped * _offline_ratio())
+	save["field_seen"] = now
+
+func _add_bank(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	var bank: Dictionary = save["field_bank"]
+	for key in ["treats", "gold", "wood", "stone", "gems"]:
+		bank[key] = float(bank.get(key, 0)) + _field_per_second(key) * seconds
+
+func _field_per_second(key: String) -> float:
+	var rank := field_rank(key)
+	var per_minute := 0.0
+	if key == "treats":
+		per_minute = 1.0 + float(rank) * 1.5
+	elif key == "gold":
+		per_minute = 0.15 + float(rank) * 0.35
+	elif key == "wood" or key == "stone":
+		per_minute = 0.12 + float(rank) * 0.30
+	elif key == "gems":
+		per_minute = 0.02 + float(rank) * 0.04
+	return per_minute / 60.0
+
+func _offline_cap() -> float:
+	var hours: Array[int] = [2, 6, 12, 24, 72, 168]
+	return float(hours[mini(5, field_rank("offline_hours"))]) * 3600.0
+
+func _offline_ratio() -> float:
+	var rates: Array[float] = [0.10, 0.25, 0.40, 0.55, 0.75, 0.90]
+	return rates[mini(5, field_rank("offline_rate"))]
+
+func _field_keys() -> Array[String]:
+	return ["bushes", "treats", "gold", "wood", "stone", "gems", "offline_hours", "offline_rate"]
+
+func _field_name(key: String) -> String:
+	if key == "bushes":
+		return "Richer grass"
+	if key == "offline_hours":
+		return "Longer absence"
+	if key == "offline_rate":
+		return "Kept rate"
+	return key.capitalize()
+
+func _blank_field_up() -> Dictionary:
+	return {
+		"bushes": 0,
+		"treats": 0,
+		"gold": 0,
+		"wood": 0,
+		"stone": 0,
+		"gems": 0,
+		"offline_hours": 0,
+		"offline_rate": 0,
+	}
+
+func _blank_bank() -> Dictionary:
+	return {"treats": 0.0, "gold": 0.0, "wood": 0.0, "stone": 0.0, "gems": 0.0}
+
+func _heal_field() -> void:
+	var blank: Dictionary = _blank_field_up()
+	if typeof(save.get("field_up")) != TYPE_DICTIONARY:
+		save["field_up"] = blank.duplicate()
+	var up: Dictionary = save["field_up"]
+	for key in blank.keys():
+		if not up.has(key):
+			up[key] = 0
+	var purse: Dictionary = _blank_bank()
+	if typeof(save.get("field_bank")) != TYPE_DICTIONARY:
+		save["field_bank"] = purse.duplicate()
+	var bank: Dictionary = save["field_bank"]
+	for key in purse.keys():
+		if not bank.has(key):
+			bank[key] = 0.0
+	var now: float = Time.get_unix_time_from_system()
+	if not save.has("field_seen"):
+		save["field_seen"] = now
+	if not save.has("field_paid"):
+		save["field_paid"] = now
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [

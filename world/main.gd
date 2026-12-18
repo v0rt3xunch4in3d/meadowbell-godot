@@ -64,6 +64,8 @@ var hall_level: Label
 var hall_up: Button
 var worker_panel: Panel
 var worker_list: VBoxContainer
+var field_panel: Panel
+var field_list: VBoxContainer
 var menu_panel: Panel
 var bush_tex: Array = []
 
@@ -132,6 +134,7 @@ func _draw() -> void:
 	elif scene == "tomorrow":
 		_paint(_tomorrow_tex())
 		_draw_bugs(int(Game.save["buildings"][5]))
+		_draw_chest()
 	elif scene == "hall":
 		_paint(tex_hall)
 	elif scene == "smith":
@@ -400,6 +403,18 @@ func _draw_bugs(level: int) -> void:
 				col = Color(0.5, 0.75, 1.0, 0.95)
 		draw_circle(Vector2(x, y), 3.0, col)
 
+func _draw_chest() -> void:
+	var box: Rect2 = Game.chest_rect()
+	var ready: bool = Game.chest_wait() <= 0
+	var body := Rect2(box.position.x + 30, box.position.y + 58, 140, 78)
+	var lid_y: float = body.position.y - (22.0 if ready else 14.0)
+	draw_rect(body, Color("7a4b28"))
+	draw_rect(Rect2(body.position.x, lid_y, body.size.x, 22), Color("a56a3a"))
+	draw_rect(Rect2(body.position.x + 62, body.position.y - 6, 16, 28), Color("e2c48a"))
+	var wait: int = Game.chest_wait()
+	var line := "Open the chest" if ready else "Shut %d:%02d" % [int(wait / 60), wait % 60]
+	draw_string(ThemeDB.fallback_font, box.position + Vector2(18, 24), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
+
 func _draw_exits() -> void:
 	for gate in Game.exits_for(Game.scene_id):
 		var row: Dictionary = gate
@@ -473,6 +488,8 @@ func _build_ui() -> void:
 	hall_up.add_theme_font_size_override("font_size", 16)
 	worker_panel = _panel(Vector2(150, 150), Vector2(960, 470))
 	worker_list = _list_in(worker_panel, "Hall workers")
+	field_panel = _panel(Vector2(16, 78), Vector2(520, 410))
+	field_list = _list_in(field_panel, "Field purchases")
 	deeds_panel = _panel(Vector2(40, 90), Vector2(820, 540))
 	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
 	deed_list = _list_in(deeds_panel, "Deeds")
@@ -893,6 +910,31 @@ func _building_index(id: String) -> int:
 			return i
 	return -1
 
+func _fill_field() -> void:
+	_clear(field_list)
+	var keys: Array[String] = ["bushes", "treats", "gold", "wood", "stone", "gems", "offline_hours", "offline_rate"]
+	for key in keys:
+		var rank: int = Game.field_rank(key)
+		var row := HBoxContainer.new()
+		var label := Label.new()
+		label.text = "%s  %d/5" % [Game._field_name(key), rank]
+		label.custom_minimum_size = Vector2(280, 36)
+		label.add_theme_font_size_override("font_size", 16)
+		row.add_child(label)
+		if rank < 5:
+			var button := Button.new()
+			var need: int = rank + 1
+			if int(Game.save["buildings"][5]) < need:
+				button.text = "Needs Lv %d" % need
+				button.disabled = true
+			else:
+				button.text = "Buy %d" % Game.field_cost(key, rank)
+				button.pressed.connect(Game.buy_field.bind(key))
+			button.custom_minimum_size = Vector2(150, 36)
+			button.add_theme_font_size_override("font_size", 14)
+			row.add_child(button)
+		field_list.add_child(row)
+
 func _fill_workers() -> void:
 	_clear(worker_list)
 	var slots := HBoxContainer.new()
@@ -1074,7 +1116,8 @@ func _refresh_now() -> void:
 		rail_button.text = "Raise rail  %d" % Game.rail_cost(level)
 	garden_button.visible = false
 	spa_panel.visible = playing and Game.scene_id == "spa"
-	place_panel.visible = playing and inside and Game.scene_id != "spa" and Game.scene_id != "hall"
+	place_panel.visible = playing and inside and Game.scene_id != "spa" and Game.scene_id != "hall" and Game.scene_id != "tomorrow"
+	field_panel.visible = playing and Game.scene_id == "tomorrow"
 	train_panel.visible = playing and Game.scene_id == "train"
 	arena_panel.visible = playing and Game.scene_id == "arena" and not Game.battle_running()
 	retreat_button.visible = playing and Game.scene_id == "arena" and Game.battle_running()
@@ -1086,6 +1129,8 @@ func _refresh_now() -> void:
 		_fill_spa()
 	if place_panel.visible:
 		_fill_place()
+	if field_panel.visible:
+		_fill_field()
 	if worker_panel.visible:
 		_fill_workers()
 	if train_panel.visible:
