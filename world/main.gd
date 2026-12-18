@@ -461,9 +461,9 @@ func _draw_exits() -> void:
 	for gate in Game.exits_for(Game.scene_id):
 		var row: Dictionary = gate
 		var area: Rect2 = row["rect"]
-		draw_rect(area, Color(0.16, 0.12, 0.08, 0.88))
-		draw_rect(Rect2(area.position, Vector2(area.size.x, 4)), Color("e2c48a"))
-		draw_string(ThemeDB.fallback_font, area.position + Vector2(15, 38), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+		draw_rect(area, Color(0.08, 0.07, 0.05, 0.55))
+		draw_rect(Rect2(area.position, Vector2(area.size.x, 3)), Color("e2c48a"))
+		draw_string(ThemeDB.fallback_font, area.position + Vector2(10, 30), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
 
 func _draw_portal_tags() -> void:
 	var left: int = Game.portal_left()

@@ -1405,69 +1405,65 @@ func exits_for(id: String) -> Array:
 	return open
 
 func _exit_list(id: String) -> Array:
-	var south := Rect2(540, 548, 200, 52)
-	var north := Rect2(490, 140, 300, 58)
-	var west := Rect2(0, 300, 130, 80)
-	var east := Rect2(1150, 300, 130, 80)
 	if id == "farm":
 		return [
-			{"id": "mine", "rect": Rect2(8, 140, 180, 58), "label": "Mine"},
-			{"id": "stair", "rect": Rect2(490, 140, 300, 58), "label": "Stairway"},
-			{"id": "forest", "rect": Rect2(1090, 140, 180, 58), "label": "Forest"},
-			{"id": "arena", "rect": Rect2(0, 300, 130, 80), "label": "Arena"},
-			{"id": "portal", "rect": Rect2(1150, 300, 130, 80), "label": "Portal"},
-			{"id": "train", "rect": Rect2(0, 548, 180, 52), "label": "Training"},
-			{"id": "field", "rect": Rect2(540, 548, 200, 52), "label": "Field"},
-			{"id": "garden", "rect": Rect2(1100, 548, 180, 52), "label": "Garden"},
+			{"id": "mine", "rect": Rect2(16, 68, 150, 48), "label": "Mine"},
+			{"id": "stair", "rect": Rect2(590, 72, 160, 52), "label": "Stairway"},
+			{"id": "forest", "rect": Rect2(1060, 64, 190, 64), "label": "Forest"},
+			{"id": "arena", "rect": Rect2(8, 248, 120, 58), "label": "Arena"},
+			{"id": "portal", "rect": Rect2(1120, 248, 148, 56), "label": "Portal"},
+			{"id": "train", "rect": Rect2(12, 520, 140, 48), "label": "Training"},
+			{"id": "field", "rect": Rect2(545, 568, 180, 52), "label": "Field"},
+			{"id": "garden", "rect": Rect2(1020, 512, 170, 52), "label": "Garden"},
 		]
 	if id == "field":
 		return [
-			{"id": "farm", "rect": Rect2(470, 140, 340, 58), "label": "To the farm"},
-			{"id": "train", "rect": west, "label": "Training"},
-			{"id": "garden", "rect": east, "label": "Garden"},
+			{"id": "farm", "rect": Rect2(470, 72, 340, 46), "label": "Farm"},
+			{"id": "train", "rect": Rect2(8, 300, 120, 52), "label": "Training"},
+			{"id": "garden", "rect": Rect2(1150, 300, 120, 52), "label": "Garden"},
 		]
 	if id == "train":
 		return [
-			{"id": "arena", "rect": north, "label": "Arena"},
-			{"id": "field", "rect": east, "label": "Field"},
+			{"id": "arena", "rect": Rect2(500, 68, 200, 46), "label": "Arena"},
+			{"id": "field", "rect": Rect2(1140, 220, 128, 52), "label": "Field"},
 		]
 	if id == "arena":
 		return [
-			{"id": "mine", "rect": north, "label": "Mine"},
-			{"id": "farm", "rect": east, "label": "Farm"},
-			{"id": "train", "rect": south, "label": "Training"},
+			{"id": "mine", "rect": Rect2(500, 68, 180, 46), "label": "Mine"},
+			{"id": "farm", "rect": Rect2(1140, 280, 128, 52), "label": "Farm"},
+			{"id": "train", "rect": Rect2(500, 575, 200, 48), "label": "Training"},
 		]
 	if id == "mine":
 		return [
-			{"id": "stair", "rect": east, "label": "Stairway"},
-			{"id": "arena", "rect": south, "label": "Arena"},
+			{"id": "stair", "rect": Rect2(1080, 360, 170, 52), "label": "Stairway"},
+			{"id": "arena", "rect": Rect2(480, 568, 280, 52), "label": "Arena"},
 		]
 	if id == "stair":
 		return [
-			{"id": "mine", "rect": west, "label": "Mine"},
-			{"id": "forest", "rect": east, "label": "Forest"},
-			{"id": "farm", "rect": south, "label": "Farm"},
+			{"id": "mine", "rect": Rect2(8, 300, 120, 52), "label": "Mine"},
+			{"id": "forest", "rect": Rect2(1150, 280, 120, 52), "label": "Forest"},
+			{"id": "farm", "rect": Rect2(420, 545, 190, 52), "label": "Farm"},
 		]
 	if id == "forest":
 		return [
-			{"id": "stair", "rect": west, "label": "Stairway"},
-			{"id": "portal", "rect": south, "label": "Portal"},
+			{"id": "stair", "rect": Rect2(12, 280, 140, 52), "label": "Stairway"},
+			{"id": "portal", "rect": Rect2(520, 568, 240, 52), "label": "Portal"},
 		]
 	if id == "portal":
 		return [
-			{"id": "forest", "rect": north, "label": "Forest"},
-			{"id": "farm", "rect": west, "label": "Farm"},
-			{"id": "garden", "rect": south, "label": "Garden"},
+			{"id": "forest", "rect": Rect2(540, 68, 180, 44), "label": "Forest"},
+			{"id": "farm", "rect": Rect2(8, 480, 120, 48), "label": "Farm"},
+			{"id": "garden", "rect": Rect2(540, 575, 180, 48), "label": "Garden"},
 		]
 	if id == "garden":
 		return [
-			{"id": "portal", "rect": north, "label": "Portal"},
-			{"id": "field", "rect": west, "label": "Field"},
+			{"id": "portal", "rect": Rect2(430, 68, 160, 48), "label": "Portal"},
+			{"id": "field", "rect": Rect2(280, 560, 170, 52), "label": "Field"},
 		]
 	if id == "chamber":
-		return [{"id": "portal", "rect": south, "label": "Portal"}]
+		return [{"id": "portal", "rect": Rect2(540, 575, 200, 48), "label": "Portal"}]
 	if _is_building(id):
-		return [{"id": "farm", "rect": south, "label": "Farm"}]
+		return [{"id": "farm", "rect": Rect2(540, 575, 200, 48), "label": "Farm"}]
 	return []
 
 func rail_material(level: int) -> String:
