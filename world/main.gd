@@ -900,10 +900,10 @@ func _refresh_now() -> void:
 	intro_panel.visible = step == 0 and not Game.at_menu
 	note_panel.visible = step == 5 and not Game.at_menu
 	menu_panel.visible = Game.at_menu
+	var playing: bool = not Game.at_menu
 	if not playing:
 		deeds_panel.visible = false
 		buildings_panel.visible = false
-	var playing: bool = not Game.at_menu
 	var inside: bool = Game._is_building(Game.scene_id)
 	deeds_button.visible = playing and Game.scene_id == "hall"
 	back_button.visible = false
