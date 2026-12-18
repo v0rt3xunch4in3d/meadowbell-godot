@@ -148,6 +148,7 @@ func go(next: String) -> void:
 	save["scene"] = next
 	if next == "mine" or next == "forest":
 		tell("With you: %s" % travel_line())
+	_offer_guide(next)
 	changed.emit()
 	write_save()
 
@@ -271,7 +272,8 @@ func tend(pet_id: int) -> void:
 	rest[pet_id] = Time.get_unix_time_from_system() + seconds
 	save["beds"][bed] = pet_id
 	if int(save["tutorial_step"]) == 4:
-		save["tutorial_step"] = 5
+		save["tutorial_step"] = 6
+		_offer_guide(scene_id)
 	tell("%s is tucked in." % str(creatures[pet_id]["name"]))
 	changed.emit()
 	write_save()
@@ -293,11 +295,111 @@ func dismiss_intro() -> void:
 		changed.emit()
 		write_save()
 
-func finish_opening_note() -> void:
-	if int(save["tutorial_step"]) == 5:
-		save["tutorial_step"] = 6
-		changed.emit()
-		write_save()
+func skip_tutorial() -> void:
+	if int(save.get("tutorial_step", 0)) != 0:
+		return
+	save["tutorial_step"] = 6
+	_ensure_one_animal()
+	_offer_guide(scene_id)
+	changed.emit()
+	write_save()
+
+func dismiss_guide() -> void:
+	var id := str(save.get("guide_now", ""))
+	if id == "":
+		return
+	var seen: Array = save["seen_regions"]
+	if not seen.has(id):
+		seen.append(id)
+	save["guide_now"] = ""
+	changed.emit()
+	write_save()
+
+func _offer_guide(id: String) -> void:
+	if int(save.get("tutorial_step", 0)) < 6:
+		save["guide_now"] = ""
+		return
+	var seen: Array = save.get("seen_regions", [])
+	if seen.has(id):
+		save["guide_now"] = ""
+		return
+	save["guide_now"] = id
+
+func guide_line() -> String:
+	match str(save.get("guide_now", "")):
+		"field":
+			return "Field. Pets step out of the bushes. Click one to catch it."
+		"farm":
+			return "Farm. Each unbuilt house has its name and price. Click that to build it."
+		"hall":
+			return "Town Hall. Claim deeds here, and put an awakened pet at a desk."
+		"smith":
+			return "Blacksmith. Buy a mallet. A cat at the desk learns from the sale."
+		"shop":
+			return "Shop. Buy a scoop. A shop cat learns from the sale."
+		"altar":
+			return "Altar. A quiet place for now. Its work comes later."
+		"spa":
+			return "Health Spa. Put a pet in a bed. That is the care."
+		"tomorrow":
+			return "Field of Tomorrow. The chest holds what gathered while you were away."
+		"garden":
+			return "Garden. Plant a tomato. Picking it teaches a free pet."
+		"train":
+			return "Training. Choose a pet. They earn treats and XP while you watch."
+		"arena":
+			return "Arena. Bring pets, then fight the wooden dummy."
+		"portal":
+			return "Portal. Feed the left ring. The meadow turns brisk for a short while."
+		"mine":
+			return "Mine. The pets named here chip stone while you stay."
+		"forest":
+			return "Forest. The pets named here gather wood while you stay."
+		"stair":
+			return "Stairway. It stays quiet until a pet can evolve."
+		"chamber":
+			return "Evolution chamber. This opens in a later part of the game."
+		_:
+			return ""
+
+func first_caught() -> int:
+	var times: Array = save.get("times", [])
+	for i in range(times.size()):
+		if int(times[i]) > 0:
+			return i
+	return -1
+
+func equip_from_bag(item_index: int) -> void:
+	var bag: Array = save["bag"]
+	if item_index < 0 or item_index >= bag.size():
+		return
+	var item := str(bag[item_index])
+	var slot := ""
+	if item == "Wooden mallet":
+		slot = "main_hand"
+	if slot == "":
+		tell("That item stays in the bag.")
+		return
+	var gear: Dictionary = save["gear"]
+	var worn := str(gear.get(slot, ""))
+	if worn != "":
+		bag.append(worn)
+	gear[slot] = item
+	bag.remove_at(item_index)
+	tell("Equipped in the main hand.")
+	changed.emit()
+	write_save()
+
+func unequip_slot(slot: String) -> void:
+	var gear: Dictionary = save["gear"]
+	var worn := str(gear.get(slot, ""))
+	if worn == "":
+		return
+	save["bag"].append(worn)
+	gear[slot] = ""
+	tell("Put back in the bag.")
+	changed.emit()
+	write_save()
 
 func start_over() -> void:
 	save = _fresh_save()
@@ -324,7 +426,7 @@ func hint() -> String:
 	if step == 4:
 		return "On the farm, click the Health Spa. Then click a kitten to put them in a bed."
 	if step == 5:
-		return "The field and farm are open. Read the note, then explore."
+		return "Care is done. The short guides will meet you in each new place."
 	return "Catch, care, train on the dummy, then try the garden and the arena."
 
 func waiting_ids() -> Array:
@@ -482,6 +584,8 @@ func _fresh_save() -> Dictionary:
 		"gear": _blank_gear(),
 		"bag": [],
 		"crews": {},
+		"seen_regions": [],
+		"guide_now": "",
 	}
 
 func _heal_save() -> void:
@@ -1205,6 +1309,12 @@ func _heal_field() -> void:
 		save["bag"] = []
 	if typeof(save.get("crews")) != TYPE_DICTIONARY:
 		save["crews"] = {}
+	if typeof(save.get("seen_regions")) != TYPE_ARRAY:
+		save["seen_regions"] = []
+	if not save.has("guide_now"):
+		save["guide_now"] = ""
+	if int(save.get("tutorial_step", 0)) == 5:
+		save["tutorial_step"] = 6
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
@@ -1233,7 +1343,9 @@ func _touch_building(index: int, pos: Vector2) -> void:
 	if index < 0 or index >= save["buildings"].size():
 		return
 	var level: int = int(save["buildings"][index])
-	if level <= 0 or upgrade_badge(index).has_point(pos):
+	if level <= 0:
+		return
+	if upgrade_badge(index).has_point(pos):
 		buy_building(index)
 		return
 	go(str(data["buildings"][index]["id"]))

@@ -78,6 +78,11 @@ var character_gear: Label
 var pet_box: VBoxContainer
 var keeper_view: TextureRect
 var bag_open := false
+var skip_button: Button
+var stash_root: Control
+var equip_box: VBoxContainer
+var cat_view: TextureRect
+var build_buttons: Array = []
 var menu_page := "root"
 var bush_tex: Array = []
 var cat_tex: Array = []
@@ -134,6 +139,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	queue_redraw()
+	_pin_chat()
 	_sync_chat()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -257,9 +263,7 @@ func _draw_farm() -> void:
 		_draw_pixel_building(i, rect, built)
 		var level: int = int(Game.save["buildings"][i])
 		var building: Dictionary = buildings[i]
-		if level <= 0:
-			draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, rect.size.y - 8), "Build %d" % Game.building_cost_of(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2118"))
-		else:
+		if level > 0:
 			draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, rect.size.y - 8), "%s %d" % [str(building["short"]), level], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2118"))
 			var badge: Rect2 = Game.upgrade_badge(i)
 			draw_rect(badge, Color(0.16, 0.12, 0.08, 0.9))
@@ -528,6 +532,7 @@ func _build_ui() -> void:
 	toast_label = _label(Vector2(16, 600), 700, 24)
 	toast_label.visible = false
 	_build_chat()
+	_build_build_buttons()
 	deeds_button = _button("Deeds", Vector2(40, 530), Vector2(180, 52), _toggle_deeds)
 	hall_level = _label(Vector2(1040, 66), 90, 18)
 	hall_up = _button("Up", Vector2(1130, 62), Vector2(130, 36), _upgrade_open_building)
@@ -689,8 +694,8 @@ func _toggle_fullscreen() -> void:
 
 func _build_character() -> void:
 	character_panel = Panel.new()
-	character_panel.position = Vector2(340, 80)
-	character_panel.size = Vector2(600, 520)
+	character_panel.position = Vector2(48, 64)
+	character_panel.size = Vector2(1184, 540)
 	character_panel.add_theme_stylebox_override("panel", _box_style(Color("243028")))
 	character_panel.visible = false
 	layer.add_child(character_panel)
@@ -709,42 +714,49 @@ func _build_character() -> void:
 		Game.set_setting("character", "name", value)
 	)
 	character_panel.add_child(character_name)
-	var sprite := Label.new()
-	sprite.text = "Sprite: keeper. The picture stands here when it is ready."
-	sprite.position = Vector2(40, 144)
-	sprite.size = Vector2(520, 56)
-	sprite.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sprite.add_theme_font_size_override("font_size", 18)
-	sprite.add_theme_color_override("font_color", Color("f4efe2"))
-	character_panel.add_child(sprite)
-	character_gear = Label.new()
-	character_gear.position = Vector2(40, 210)
-	character_gear.size = Vector2(520, 180)
-	character_gear.add_theme_font_size_override("font_size", 18)
-	character_gear.add_theme_color_override("font_color", Color("f4efe2"))
-	character_panel.add_child(character_gear)
 	keeper_view = TextureRect.new()
-	keeper_view.position = Vector2(470, 140)
-	keeper_view.size = Vector2(90, 150)
+	keeper_view.position = Vector2(40, 140)
+	keeper_view.size = Vector2(140, 220)
 	keeper_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	keeper_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	character_panel.add_child(keeper_view)
 	var swap := Button.new()
 	swap.text = "Swap keeper"
-	swap.position = Vector2(430, 300)
+	swap.position = Vector2(40, 370)
 	swap.size = Vector2(140, 36)
 	swap.pressed.connect(_swap_keeper)
 	character_panel.add_child(swap)
+	cat_view = TextureRect.new()
+	cat_view.position = Vector2(200, 140)
+	cat_view.size = Vector2(120, 120)
+	cat_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cat_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	character_panel.add_child(cat_view)
+	equip_box = VBoxContainer.new()
+	equip_box.position = Vector2(200, 270)
+	equip_box.size = Vector2(280, 220)
+	character_panel.add_child(equip_box)
+	stash_root = Control.new()
+	stash_root.position = Vector2(520, 140)
+	stash_root.size = Vector2(620, 280)
+	character_panel.add_child(stash_root)
+	var grid_title := Label.new()
+	grid_title.text = "Bag"
+	grid_title.position = Vector2(520, 100)
+	grid_title.add_theme_font_size_override("font_size", 22)
+	grid_title.add_theme_color_override("font_color", Color("f4efe2"))
+	character_panel.add_child(grid_title)
 	pet_box = VBoxContainer.new()
-	pet_box.position = Vector2(40, 300)
-	pet_box.size = Vector2(380, 110)
+	pet_box.position = Vector2(520, 430)
+	pet_box.size = Vector2(620, 90)
 	character_panel.add_child(pet_box)
 	var back := Button.new()
 	back.text = "Back"
-	back.position = Vector2(40, 420)
-	back.size = Vector2(520, 52)
+	back.position = Vector2(40, 470)
+	back.size = Vector2(200, 48)
 	back.add_theme_font_size_override("font_size", 22)
 	back.pressed.connect(func() -> void:
+		bag_open = false
 		menu_page = "root"
 		_sync_menu()
 	)
@@ -773,24 +785,8 @@ func _sync_menu() -> void:
 		settings_full.text = "Fullscreen on" if on else "Fullscreen off"
 	if character_name and character_panel.visible and not character_name.has_focus():
 		character_name.text = str(Game.settings.get_value("character", "name", "Keeper"))
-	if character_gear and typeof(Game.save.get("gear")) == TYPE_DICTIONARY:
-		var gear: Dictionary = Game.save["gear"]
-		character_gear.text = "Main hand: %s\nOff hand: %s\nNecklace: %s\nRing: %s\nRing: %s\nClothes: %s" % [
-			_gear_text(gear, "main_hand"),
-			_gear_text(gear, "off_hand"),
-			_gear_text(gear, "necklace"),
-			_gear_text(gear, "ring_1"),
-			_gear_text(gear, "ring_2"),
-			_gear_text(gear, "clothes"),
-		]
-		character_gear.text += "\n" + Game.perk_line()
-		if typeof(Game.save.get("bag")) == TYPE_ARRAY and Game.save["bag"].size() > 0:
-			var packed: PackedStringArray = PackedStringArray()
-			for item in Game.save["bag"]:
-				packed.append(str(item))
-			character_gear.text += "\nBag: " + ", ".join(packed)
-		else:
-			character_gear.text += "\nBag: empty"
+	_fill_equips()
+	_fill_stash()
 	_fill_pets()
 	_show_keeper()
 
@@ -799,6 +795,77 @@ func _show_keeper() -> void:
 		return
 	var which := str(Game.settings.get_value("character", "sprite", "boy"))
 	keeper_view.texture = tex_girl if which == "girl" else tex_boy
+	if cat_view == null:
+		return
+	var pet: int = Game.first_caught()
+	if pet >= 0 and cat_tex.size() > 0:
+		cat_view.texture = cat_tex[pet % cat_tex.size()]
+	else:
+		cat_view.texture = null
+
+func _fill_equips() -> void:
+	if equip_box == null or typeof(Game.save.get("gear")) != TYPE_DICTIONARY:
+		return
+	_clear(equip_box)
+	var gear: Dictionary = Game.save["gear"]
+	var slots: Array[String] = ["main_hand", "off_hand", "necklace", "ring_1", "ring_2", "clothes"]
+	var names: Array[String] = ["Main", "Off", "Neck", "Ring", "Ring", "Clothes"]
+	for i in range(slots.size()):
+		var line := HBoxContainer.new()
+		var button := Button.new()
+		var worn := str(gear.get(slots[i], ""))
+		button.text = "%s: %s" % [names[i], worn if worn != "" else "empty"]
+		button.custom_minimum_size = Vector2(250, 28)
+		button.add_theme_font_size_override("font_size", 14)
+		button.pressed.connect(Game.unequip_slot.bind(slots[i]))
+		line.add_child(button)
+		equip_box.add_child(line)
+
+func _fill_stash() -> void:
+	if stash_root == null:
+		return
+	for child in stash_root.get_children():
+		child.queue_free()
+	var cols := 8
+	var rows := 4
+	var cell := 52.0
+	var taken: Dictionary = {}
+	var bag: Array = Game.save.get("bag", []) if typeof(Game.save.get("bag")) == TYPE_ARRAY else []
+	for n in range(bag.size()):
+		var item := str(bag[n])
+		var wide := 2 if item == "Wooden mallet" else 1
+		var spot := -1
+		for i in range(cols * rows):
+			if int(i) % cols + wide > cols:
+				continue
+			var fits := true
+			for k in range(wide):
+				if taken.has(i + k):
+					fits = false
+					break
+			if fits:
+				spot = i
+				break
+		if spot < 0:
+			break
+		for k in range(wide):
+			taken[spot + k] = true
+		var button := Button.new()
+		button.text = item
+		button.position = Vector2(float(spot % cols) * cell, float(int(spot / cols)) * cell)
+		button.size = Vector2(cell * float(wide) - 4.0, cell - 4.0)
+		button.add_theme_font_size_override("font_size", 12)
+		button.pressed.connect(Game.equip_from_bag.bind(n))
+		stash_root.add_child(button)
+	for i in range(cols * rows):
+		if taken.has(i):
+			continue
+		var empty := ColorRect.new()
+		empty.color = Color(0.15, 0.17, 0.16, 0.9)
+		empty.position = Vector2(float(i % cols) * cell, float(int(i / cols)) * cell)
+		empty.size = Vector2(cell - 4.0, cell - 4.0)
+		empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stash_root.add_child(empty)
 
 func _swap_keeper() -> void:
 	var which := str(Game.settings.get_value("character", "sprite", "boy"))
@@ -878,16 +945,17 @@ func _build_resource_bar() -> void:
 	res_wood = _chip(bar, Vector2(390, 10), Color("a56a3a"))
 	res_stone = _chip(bar, Vector2(570, 10), Color("b7b7b7"))
 	res_gems = _chip(bar, Vector2(700, 10), Color("d7f4ff"))
-	res_known = _chip(bar, Vector2(860, 10), Color("f4efe2"))
-	res_known.size = Vector2(220, 30)
+	res_gems.size = Vector2(70, 30)
+	res_known = _chip(bar, Vector2(780, 10), Color("f4efe2"))
+	res_known.size = Vector2(180, 30)
 	var bag_button := Button.new()
-	bag_button.position = Vector2(1100, 6)
-	bag_button.size = Vector2(60, 36)
+	bag_button.text = "Bag"
+	bag_button.position = Vector2(980, 6)
+	bag_button.size = Vector2(160, 36)
+	bag_button.add_theme_font_size_override("font_size", 20)
 	if icon_bag != null:
 		bag_button.icon = icon_bag
 		bag_button.expand_icon = true
-	else:
-		bag_button.text = "Bag"
 	bag_button.pressed.connect(_toggle_bag)
 	bar.add_child(bag_button)
 	var close_button := Button.new()
@@ -909,9 +977,8 @@ func _toggle_bag() -> void:
 
 func _build_chat() -> void:
 	chat_panel = Panel.new()
-	chat_panel.position = Vector2(0, 600)
-	chat_panel.size = Vector2(1280, 120)
 	chat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_panel.z_index = 20
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.09, 0.08, 0.07, 0.64)
 	style.border_color = Color("e2c48a")
@@ -920,26 +987,75 @@ func _build_chat() -> void:
 	chat_panel.add_theme_stylebox_override("panel", style)
 	layer.add_child(chat_panel)
 	chat_label = Label.new()
-	chat_label.position = Vector2(16, 12)
-	chat_label.size = Vector2(1100, 64)
+	chat_label.position = Vector2(16, 14)
+	chat_label.size = Vector2(900, 68)
 	chat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chat_label.add_theme_font_size_override("font_size", 16)
 	chat_label.add_theme_color_override("font_color", Color("f4efe2"))
 	chat_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chat_panel.add_child(chat_label)
+	skip_button = Button.new()
+	skip_button.text = "Skip tutorial"
+	skip_button.position = Vector2(860, 50)
+	skip_button.size = Vector2(180, 36)
+	skip_button.add_theme_font_size_override("font_size", 16)
+	skip_button.pressed.connect(Game.skip_tutorial)
+	chat_panel.add_child(skip_button)
 	chat_button = Button.new()
-	chat_button.position = Vector2(1100, 72)
-	chat_button.size = Vector2(140, 36)
+	chat_button.position = Vector2(1060, 50)
+	chat_button.size = Vector2(180, 36)
 	chat_button.add_theme_font_size_override("font_size", 16)
 	chat_button.pressed.connect(_chat_advance)
 	chat_panel.add_child(chat_button)
+	_pin_chat()
+
+func _pin_chat() -> void:
+	if chat_panel == null:
+		return
+	var size := get_viewport().get_visible_rect().size
+	chat_panel.position = Vector2(0, size.y - 96)
+	chat_panel.size = Vector2(size.x, 96)
+	chat_label.size.x = maxf(200.0, size.x - 460.0)
+	if skip_button:
+		skip_button.position.x = size.x - 400
+	if chat_button:
+		chat_button.position.x = size.x - 200
+
+func _build_build_buttons() -> void:
+	for i in range(6):
+		var button := Button.new()
+		button.add_theme_font_size_override("font_size", 14)
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.z_index = 8
+		button.visible = false
+		button.pressed.connect(Game.buy_building.bind(i))
+		layer.add_child(button)
+		build_buttons.append(button)
+
+func _sync_build_buttons() -> void:
+	if build_buttons.is_empty() or Game.save.is_empty():
+		return
+	var show := not Game.at_menu and Game.scene_id == "farm" and not bag_open
+	var buildings: Array = Game.data["buildings"]
+	for i in range(build_buttons.size()):
+		var button: Button = build_buttons[i]
+		var rect: Rect2 = Game.building_rect(i)
+		var level := 0
+		if i < Game.save["buildings"].size():
+			level = int(Game.save["buildings"][i])
+		button.visible = show and level <= 0 and rect.size.x > 1.0 and i < buildings.size()
+		if not button.visible:
+			continue
+		button.position = rect.position
+		button.size = rect.size
+		button.text = "Build %s : %d treats" % [str(buildings[i]["name"]), Game.building_cost_of(i)]
 
 func _chat_advance() -> void:
 	var step: int = int(Game.save.get("tutorial_step", 0))
 	if step == 0:
 		Game.dismiss_intro()
-	elif step == 5:
-		Game.finish_opening_note()
+	elif str(Game.save.get("guide_now", "")) != "":
+		Game.dismiss_guide()
 
 func _sync_chat() -> void:
 	if chat_panel == null or Game.save.is_empty():
@@ -949,12 +1065,17 @@ func _sync_chat() -> void:
 		return
 	chat_panel.visible = true
 	var step: int = int(Game.save.get("tutorial_step", 0))
+	var guide := str(Game.save.get("guide_now", ""))
+	skip_button.visible = step == 0
 	if step == 0:
-		chat_label.text = "Animals step out of the grass. The farm is already open to the north, and the Town Hall is already built. Catch an animal, then open Deeds inside the hall. After that, click the Health Spa on the farm to build it."
+		chat_label.text = "Animals step out of the grass. Catch one, then follow the notes. The farm is north and the Town Hall is already built."
 		chat_button.visible = true
 		chat_button.text = "Okay"
-	elif step == 5:
-		chat_label.text = "The field and the farm stay open. Click a building to go inside. The garden, training, arena, and portal open from the edges of the farm as you go."
+	elif step < 6:
+		chat_label.text = Game.hint()
+		chat_button.visible = false
+	elif guide != "":
+		chat_label.text = Game.guide_line()
 		chat_button.visible = true
 		chat_button.text = "Okay"
 	elif Game.toast_left > 0.0 and Game.toast != "":
@@ -1484,6 +1605,7 @@ func _refresh_now() -> void:
 	res_stone.text = "Stone %d" % int(Game.save.get("stone", 0))
 	res_gems.text = "Gems %d" % int(Game.save.get("gems", 0))
 	res_known.text = "Known %d/1000" % int(Game.save.get("discovered", 0))
+	_sync_build_buttons()
 	_sync_menu()
 	var playing: bool = not Game.at_menu
 	if not playing:
