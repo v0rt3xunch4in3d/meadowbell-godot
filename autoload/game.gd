@@ -4,8 +4,8 @@ extends Node
 signal changed
 
 const SAVE_PATH := "user://meadowbell-godot.json"
-const WORLD_W := 640.0
-const WORLD_H := 360.0
+const WORLD_W := 1280.0
+const WORLD_H := 720.0
 
 var data: Dictionary = {}
 var creatures: Array = []
@@ -50,20 +50,39 @@ func click_world(pos: Vector2) -> void:
 	if int(save["tutorial_step"]) == 0:
 		return
 	if scene_id == "field":
-		if int(save["tutorial_step"]) >= 4 and pos.y > 58.0 and pos.y < 96.0 and abs(pos.x - WORLD_W * 0.5) < 80.0:
+		if int(save["tutorial_step"]) >= 4 and pos.y > 120.0 and pos.y < 190.0 and absf(pos.x - WORLD_W * 0.5) < 180.0:
 			go("farm")
 			return
-		var hit := _animal_at(pos)
+		var hit: int = _animal_at(pos)
 		if hit >= 0:
 			_tap_animal(hit)
 			return
 	elif scene_id == "farm":
-		if pos.y > WORLD_H - 40.0 and abs(pos.x - WORLD_W * 0.5) < 80.0:
-			go("field")
+		if pos.y < 160.0:
+			if pos.x < 360.0:
+				go("mine")
+			elif pos.x > 920.0:
+				go("forest")
+			else:
+				go("stair")
 			return
-		var pen := _pen_at(pos)
-		if pen >= 0:
-			tend(pen)
+		if pos.y > 630.0:
+			if pos.x < 360.0:
+				go("train")
+			elif pos.x > 920.0:
+				go("garden")
+			else:
+				go("field")
+			return
+		if pos.x < 100.0:
+			go("arena")
+			return
+		if pos.x > 1180.0:
+			go("portal")
+			return
+		var building: int = _building_at(pos)
+		if building >= 0:
+			go(str(data["buildings"][building]["id"]))
 
 func go(next: String) -> void:
 	var lock := region_lock(next)
@@ -84,7 +103,7 @@ func region_lock(id: String) -> String:
 	var step := int(save["tutorial_step"])
 	if step < 4:
 		return "Finish the opening on the field first."
-	if id == "farm":
+	if id == "farm" or _is_building(id):
 		return ""
 	if step < 5:
 		return "Tend the first animal on the farm first."
@@ -161,8 +180,8 @@ func buy_building(index: int) -> void:
 	write_save()
 
 func tend(pet_id: int) -> void:
-	if int(save["tutorial_step"]) < 5 and scene_id != "farm":
-		tell("Go to the farm and tend them there.")
+	if scene_id != "spa":
+		tell("Open the Health Spa on the farm.")
 		return
 	if pet_id < 0 or pet_id >= 1000:
 		return
@@ -172,27 +191,30 @@ func tend(pet_id: int) -> void:
 		return
 	var rest: Array = save["rest_until"]
 	if float(rest[pet_id]) > Time.get_unix_time_from_system():
-		tell("Still resting.")
+		tell("Already in a bed.")
 		return
-	var rarity := int(creatures[pet_id]["rarity"])
-	var spa := int(save["buildings"][4])
-	var cost := _care_cost(rarity, spa)
+	var rarity: int = int(creatures[pet_id]["rarity"])
+	var spa: int = int(save["buildings"][4])
+	if spa < 1:
+		tell("Build the Health Spa first.")
+		return
+	var bed: int = _free_bed()
+	if bed < 0:
+		tell("Every bed is full.")
+		return
+	var cost: int = _care_cost(rarity, spa)
 	if int(save["treats"]) < cost:
-		tell("That tending needs a treat.")
+		tell("That tending needs %d treats." % cost)
 		return
 	save["treats"] = int(save["treats"]) - cost
 	var care: Array = save["care"]
-	care[pet_id] = int(care[pet_id]) + 1
-	if int(care[pet_id]) >= int(data["care_needs"][rarity]):
-		var opening := int(save["tutorial_step"]) == 4 and _awakened_count() == 0
-		var seconds: int = 0 if opening else _care_seconds(rarity, spa)
-		if seconds <= 0:
-			_finish_awaken(pet_id)
-			if opening:
-				save["tutorial_step"] = 5
-		else:
-			rest[pet_id] = Time.get_unix_time_from_system() + seconds
-			tell("%s is resting for %ds." % [creatures[pet_id]["name"], seconds])
+	care[pet_id] = int(data["care_needs"][rarity])
+	var seconds: int = _care_seconds(rarity, spa)
+	rest[pet_id] = Time.get_unix_time_from_system() + seconds
+	save["beds"][bed] = pet_id
+	if int(save["tutorial_step"]) == 4:
+		save["tutorial_step"] = 5
+	tell("%s is tucked in." % str(creatures[pet_id]["name"]))
 	changed.emit()
 	write_save()
 
@@ -232,7 +254,7 @@ func hint() -> String:
 	if step == 3:
 		return "Open Buildings. Buy the Town Hall and the Health Spa."
 	if step == 4:
-		return "Click the path at the top. On the farm, click your animal."
+		return "On the farm, click the Health Spa. Then click a kitten to put them in a bed."
 	if step == 5:
 		return "The field and farm are open. Read the note, then explore."
 	return "Catch, care, then train. New places open as deeds pile up."
@@ -277,9 +299,6 @@ func _load_or_new() -> void:
 		if typeof(parsed) == TYPE_DICTIONARY:
 			save = parsed
 			_heal_save()
-			scene_id = str(save.get("scene", "field"))
-			if scene_id != "field" and scene_id != "farm":
-				scene_id = "field"
 			return
 	save = _fresh_save()
 	write_save()
@@ -299,6 +318,7 @@ func _fresh_save() -> Dictionary:
 		"discovered": 0,
 		"total_catches": 0,
 		"scene": "field",
+		"beds": [-1, -1, -1, -1, -1, -1],
 	}
 
 func _heal_save() -> void:
@@ -324,6 +344,13 @@ func _heal_save() -> void:
 		save["discovered"] = 0
 	if not save.has("total_catches"):
 		save["total_catches"] = 0
+	if not save.has("beds") or save["beds"].size() < 6:
+		save["beds"] = [-1, -1, -1, -1, -1, -1]
+	var allowed := ["field", "farm", "hall", "smith", "shop", "altar", "spa", "tomorrow", "chamber"]
+	scene_id = str(save.get("scene", "field"))
+	if not allowed.has(scene_id):
+		scene_id = "field"
+	save["scene"] = scene_id
 
 func _zeros(n: int) -> Array:
 	var out: Array = []
@@ -341,7 +368,7 @@ func _spawn_tick() -> void:
 		return
 	# Quiet early grass. Five tufts, a small chance each second.
 	var chance: float = 0.08 if _awakened_count() < 1 else 0.16
-	for i in range(5):
+	for i in range(6):
 		if count >= cap:
 			return
 		if rng.randf() > chance:
@@ -359,12 +386,12 @@ func _ensure_one_animal() -> void:
 	var id := _pick_basic()
 	if id < 0:
 		id = 0
-	_activate(id, Vector2(WORLD_W * 0.5, 210))
+	_activate(id, Vector2(WORLD_W * 0.5, 480))
 
 func _activate(id: int, pos: Vector2) -> void:
 	var creature: Dictionary = creatures[id]
 	var rarity := int(creature["rarity"])
-	var speed: float = float(data["speed"][rarity]) * 0.35
+	var speed: float = float(data["speed"][rarity]) * 0.7
 	var angle := rng.randf() * TAU
 	var slot := {}
 	for animal in alive:
@@ -376,8 +403,8 @@ func _activate(id: int, pos: Vector2) -> void:
 		alive.append(slot)
 	slot["alive"] = true
 	slot["id"] = id
-	slot["x"] = clampf(pos.x, 40.0, WORLD_W - 40.0)
-	slot["y"] = clampf(pos.y, 70.0, 300.0)
+	slot["x"] = clampf(pos.x, 80.0, WORLD_W - 80.0)
+	slot["y"] = clampf(pos.y, 180.0, 620.0)
 	slot["vx"] = cos(angle) * speed
 	slot["vy"] = sin(angle) * speed
 	slot["clicks"] = 0
@@ -393,12 +420,12 @@ func _move_animals(delta: float) -> void:
 		animal["x"] = float(animal["x"]) + float(animal["vx"]) * delta
 		animal["y"] = float(animal["y"]) + float(animal["vy"]) * delta
 		animal["ttl"] = float(animal["ttl"]) - delta
-		if float(animal["x"]) < 36.0 or float(animal["x"]) > WORLD_W - 36.0:
+		if float(animal["x"]) < 70.0 or float(animal["x"]) > WORLD_W - 70.0:
 			animal["vx"] = -float(animal["vx"])
-		if float(animal["y"]) < 64.0 or float(animal["y"]) > 300.0:
+		if float(animal["y"]) < 160.0 or float(animal["y"]) > 640.0:
 			animal["vy"] = -float(animal["vy"])
-		animal["x"] = clampf(float(animal["x"]), 36.0, WORLD_W - 36.0)
-		animal["y"] = clampf(float(animal["y"]), 64.0, 300.0)
+		animal["x"] = clampf(float(animal["x"]), 70.0, WORLD_W - 70.0)
+		animal["y"] = clampf(float(animal["y"]), 160.0, 640.0)
 		if float(animal["ttl"]) <= 0.0:
 			animal["alive"] = false
 			keep = true
@@ -465,10 +492,11 @@ func _finish_awaken(id: int) -> void:
 		return
 	awakened[id] = 1
 	save["rest_until"][id] = 0
+	_clear_bed(id)
 	_grant("awaken")
 	if _awakened_count() >= 5:
 		_grant("awaken5")
-	tell("%s woke up." % creatures[id]["name"])
+	tell("%s feels much better now" % str(creatures[id]["name"]))
 
 func _release_rested() -> void:
 	if save.is_empty():
@@ -591,24 +619,70 @@ func _animal_at(pos: Vector2) -> int:
 		var animal: Dictionary = alive[i]
 		if not animal["alive"]:
 			continue
-		if pos.distance_to(Vector2(float(animal["x"]), float(animal["y"]))) <= 22.0:
+		if pos.distance_to(Vector2(float(animal["x"]), float(animal["y"]))) <= 44.0:
 			return i
 	return -1
 
-func _pen_at(pos: Vector2) -> int:
-	var ids := waiting_ids()
-	for i in range(ids.size()):
-		var spot := _pen_pos(i)
-		if pos.distance_to(spot) <= 28.0:
-			return int(ids[i])
-	return -1
-
 func _tuft_pos(index: int) -> Vector2:
-	var spots := [Vector2(120, 230), Vector2(250, 200), Vector2(390, 240), Vector2(520, 190), Vector2(320, 280)]
+	var spots: Array[Vector2] = [
+		Vector2(320, 400), Vector2(640, 400), Vector2(960, 400),
+		Vector2(320, 560), Vector2(640, 560), Vector2(960, 560),
+	]
 	return spots[index % spots.size()]
 
-func _pen_pos(index: int) -> Vector2:
-	return Vector2(120.0 + float(index % 4) * 130.0, 180.0 + float(index / 4) * 80.0)
+func building_rect(index: int) -> Rect2:
+	if index < 4:
+		return Rect2(120.0 + float(index) * 270.0, 170.0, 230.0, 140.0)
+	return Rect2(255.0 + float(index - 4) * 270.0, 360.0, 230.0, 140.0)
+
+func bed_count() -> int:
+	var spa: int = int(save["buildings"][4])
+	return mini(6, 2 + maxi(1, spa))
+
+func bed_pet(index: int) -> int:
+	if index < 0 or index >= save["beds"].size():
+		return -1
+	return int(save["beds"][index])
+
+func seconds_left(pet_id: int) -> int:
+	var rest: Array = save["rest_until"]
+	return maxi(0, int(ceil(float(rest[pet_id]) - Time.get_unix_time_from_system())))
+
+func treatable_ids() -> Array:
+	var ids: Array = []
+	var times: Array = save["times"]
+	var awakened: Array = save["awakened"]
+	var rest: Array = save["rest_until"]
+	var now: float = Time.get_unix_time_from_system()
+	for i in range(times.size()):
+		if int(times[i]) > 0 and int(awakened[i]) == 0 and float(rest[i]) <= now:
+			ids.append(i)
+	return ids
+
+func _is_building(id: String) -> bool:
+	return ["hall", "smith", "shop", "altar", "spa", "tomorrow", "chamber"].has(id)
+
+func _free_bed() -> int:
+	var open_n: int = bed_count()
+	for i in range(open_n):
+		if int(save["beds"][i]) < 0:
+			return i
+	return -1
+
+func _clear_bed(pet_id: int) -> void:
+	if not save.has("beds"):
+		return
+	var beds: Array = save["beds"]
+	for i in range(beds.size()):
+		if int(beds[i]) == pet_id:
+			beds[i] = -1
+
+func _building_at(pos: Vector2) -> int:
+	var count: int = data["buildings"].size()
+	for i in range(count):
+		if building_rect(i).has_point(pos):
+			return i
+	return -1
 
 func color_of(index: int) -> Color:
 	var hex: String = data["colors"][index]
