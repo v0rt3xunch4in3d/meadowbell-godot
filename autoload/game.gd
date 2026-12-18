@@ -472,7 +472,7 @@ func _spawn_tick() -> void:
 		return
 	# A bush rustles, then the pet steps out.
 	var chance: float = 0.08 if _awakened_count() < 1 else 0.16
-	for i in range(6):
+	for i in range(bush_count()):
 		if count >= cap:
 			return
 		if rng.randf() > chance:
@@ -805,10 +805,26 @@ func _animal_at(pos: Vector2) -> int:
 			return i
 	return -1
 
+func bush_tier() -> int:
+	var level := 0
+	if save.has("buildings") and save["buildings"].size() > 5:
+		level = int(save["buildings"][5])
+	return mini(5, 1 + level)
+
+func bush_count() -> int:
+	var level := 0
+	if save.has("buildings") and save["buildings"].size() > 5:
+		level = int(save["buildings"][5])
+	var steps: Array[int] = [6, 8, 9, 10, 11, 12]
+	return steps[mini(5, level)]
+
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
-		Vector2(275, 312), Vector2(640, 306), Vector2(1005, 308),
-		Vector2(275, 512), Vector2(640, 518), Vector2(1005, 512),
+		Vector2(240, 290), Vector2(640, 280), Vector2(1040, 290),
+		Vector2(240, 450), Vector2(640, 440), Vector2(1040, 450),
+		Vector2(440, 360), Vector2(840, 360),
+		Vector2(440, 500), Vector2(840, 500),
+		Vector2(120, 370), Vector2(1160, 370),
 	]
 	return spots[index % spots.size()]
 
@@ -1426,7 +1442,7 @@ func _tick_rustle(delta: float) -> void:
 
 func _burst_leaves(tuft: int) -> void:
 	var origin: Vector2 = _tuft_pos(tuft)
-	var colors: Array[Color] = [Color("8fbf62"), Color("dfe8b0"), Color("e2c56a"), Color("6d9a52")]
+	var colors: Array[Color] = _leaf_palette()
 	for i in range(8):
 		var leaf: Dictionary = {
 			"x": origin.x + rng.randf_range(-14.0, 14.0),
@@ -1442,6 +1458,18 @@ func _burst_leaves(tuft: int) -> void:
 		leaves.append(leaf)
 	if leaves.size() > 96:
 		leaves = leaves.slice(leaves.size() - 96)
+
+func _leaf_palette() -> Array[Color]:
+	var tier := bush_tier()
+	if tier == 2:
+		return [Color("7eb6e8"), Color("d7ecff"), Color("3d78b8"), Color("f4f7fb")]
+	if tier == 3:
+		return [Color("e07a72"), Color("ffd0b0"), Color("a33b40"), Color("fff1e0")]
+	if tier == 4:
+		return [Color("d5dbe3"), Color("f7f8fa"), Color("8e98a6"), Color("ffffff")]
+	if tier == 5:
+		return [Color("e2b34a"), Color("ffe7a0"), Color("a67a22"), Color("fff4cf")]
+	return [Color("8fbf62"), Color("dfe8b0"), Color("e2c56a"), Color("6d9a52")]
 
 func _tick_leaves(delta: float) -> void:
 	if leaves.is_empty():

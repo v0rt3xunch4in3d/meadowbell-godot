@@ -65,6 +65,7 @@ var hall_up: Button
 var worker_panel: Panel
 var worker_list: VBoxContainer
 var menu_panel: Panel
+var bush_tex: Array = []
 
 func _ready() -> void:
 	tex_arena_low = _opt_tex("res://art/regions/arena_wood_low.jpg")
@@ -84,6 +85,13 @@ func _ready() -> void:
 	tex_field3 = _opt_tex("res://art/interiors/field3.jpg")
 	tex_field4 = _opt_tex("res://art/interiors/field4.jpg")
 	tex_field5 = _opt_tex("res://art/interiors/field5.jpg")
+	bush_tex = [
+		_opt_tex("res://art/bushes/green.png"),
+		_opt_tex("res://art/bushes/blue.png"),
+		_opt_tex("res://art/bushes/red.png"),
+		_opt_tex("res://art/bushes/silver.png"),
+		_opt_tex("res://art/bushes/gold.png"),
+	]
 	_build_ui()
 	Game.changed.connect(_refresh)
 	_refresh()
@@ -163,6 +171,7 @@ func _opt_tex(path: String) -> Texture2D:
 
 func _draw_field() -> void:
 	_paint(tex_field)
+	_draw_bushes()
 	_draw_leaves()
 	for animal in Game.alive:
 		if not animal["alive"]:
@@ -172,11 +181,17 @@ func _draw_field() -> void:
 		if int(animal["need"]) > 1:
 			draw_string(ThemeDB.fallback_font, pos + Vector2(-16, -36), "%d" % (int(animal["need"]) - int(animal["clicks"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
 
-func _draw_extra_bushes() -> void:
-	for index in [4, 5]:
-		var tuft: Vector2 = Game._tuft_pos(index)
-		draw_circle(tuft + Vector2(0, 6), 28, Color("3f6a3a"))
-		draw_circle(tuft + Vector2(0, -4), 22, Color("6d9a52"))
+func _draw_bushes() -> void:
+	var tier: int = Game.bush_tier()
+	if tier < 1 or tier > bush_tex.size():
+		return
+	var tex: Texture2D = bush_tex[tier - 1] as Texture2D
+	if tex == null:
+		return
+	var count: int = Game.bush_count()
+	for i in range(count):
+		var pos: Vector2 = Game._tuft_pos(i)
+		draw_texture_rect(tex, Rect2(pos.x - 56, pos.y - 60, 112, 112), false)
 
 func _draw_leaves() -> void:
 	for item in Game.leaves:
