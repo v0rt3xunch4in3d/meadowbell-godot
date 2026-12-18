@@ -57,6 +57,9 @@ var res_stone: Label
 var res_gems: Label
 var res_known: Label
 var deeds_button: Button
+var chat_panel: Panel
+var chat_label: Label
+var chat_button: Button
 var hall_level: Label
 var hall_up: Button
 var worker_panel: Panel
@@ -87,9 +90,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	queue_redraw()
-	if toast_label:
-		toast_label.visible = Game.toast_left > 0.0
-		toast_label.text = Game.toast
+	_sync_chat()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -442,9 +443,10 @@ func _build_ui() -> void:
 	add_child(layer)
 	_build_resource_bar()
 	hint_label = _label(Vector2(16, 62), 900, 20)
-	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint_label.size = Vector2(900, 64)
+	hint_label.visible = false
 	toast_label = _label(Vector2(16, 600), 700, 24)
+	toast_label.visible = false
+	_build_chat()
 	deeds_button = _button("Deeds", Vector2(40, 640), Vector2(180, 52), _toggle_deeds)
 	hall_level = _label(Vector2(1040, 66), 90, 18)
 	hall_up = _button("Up", Vector2(1130, 62), Vector2(130, 36), _upgrade_open_building)
@@ -455,8 +457,10 @@ func _build_ui() -> void:
 	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
 	deed_list = _list_in(deeds_panel, "Deeds")
 	building_list = _list_in(buildings_panel, "Buildings")
-	intro_panel = _card(Vector2(180, 140), Vector2(920, 400), "The field", "Animals step out of the grass. The farm is already open to the north, and the Town Hall is already built. Catch an animal, then open Deeds inside the hall. After that, click the Health Spa on the farm to build it.", "Okay", Game.dismiss_intro)
-	note_panel = _card(Vector2(180, 160), Vector2(920, 360), "The meadow is open", "The field and the farm stay open. Click a building to go inside. The garden, training, arena, and portal open from the edges of the farm as you go. The other places are still locked on purpose.", "Explore", Game.finish_opening_note)
+	intro_panel = Panel.new()
+	note_panel = Panel.new()
+	intro_panel.visible = false
+	note_panel.visible = false
 	spa_panel = _panel(Vector2(24, 78), Vector2(520, 540))
 	spa_list = _list_in(spa_panel, "Kittens to treat")
 	place_panel = _panel(Vector2(24, 78), Vector2(520, 540))
@@ -530,6 +534,63 @@ func _build_resource_bar() -> void:
 	close_button.pressed.connect(Game.open_menu)
 	bar.add_child(close_button)
 	treats_label = res_treats
+
+func _build_chat() -> void:
+	chat_panel = Panel.new()
+	chat_panel.position = Vector2(240, 500)
+	chat_panel.size = Vector2(800, 128)
+	chat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.08, 0.07, 0.92)
+	style.border_color = Color("e2c48a")
+	style.set_border_width_all(4)
+	style.set_content_margin_all(12)
+	chat_panel.add_theme_stylebox_override("panel", style)
+	layer.add_child(chat_panel)
+	chat_label = Label.new()
+	chat_label.position = Vector2(16, 12)
+	chat_label.size = Vector2(760, 72)
+	chat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	chat_label.add_theme_font_size_override("font_size", 16)
+	chat_label.add_theme_color_override("font_color", Color("f4efe2"))
+	chat_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chat_panel.add_child(chat_label)
+	chat_button = Button.new()
+	chat_button.position = Vector2(640, 84)
+	chat_button.size = Vector2(140, 36)
+	chat_button.add_theme_font_size_override("font_size", 16)
+	chat_button.pressed.connect(_chat_advance)
+	chat_panel.add_child(chat_button)
+
+func _chat_advance() -> void:
+	var step: int = int(Game.save.get("tutorial_step", 0))
+	if step == 0:
+		Game.dismiss_intro()
+	elif step == 5:
+		Game.finish_opening_note()
+
+func _sync_chat() -> void:
+	if chat_panel == null or Game.save.is_empty():
+		return
+	if Game.at_menu:
+		chat_panel.visible = false
+		return
+	chat_panel.visible = true
+	var step: int = int(Game.save.get("tutorial_step", 0))
+	if step == 0:
+		chat_label.text = "Animals step out of the grass. The farm is already open to the north, and the Town Hall is already built. Catch an animal, then open Deeds inside the hall. After that, click the Health Spa on the farm to build it."
+		chat_button.visible = true
+		chat_button.text = "Okay"
+	elif step == 5:
+		chat_label.text = "The field and the farm stay open. Click a building to go inside. The garden, training, arena, and portal open from the edges of the farm as you go."
+		chat_button.visible = true
+		chat_button.text = "Okay"
+	elif Game.toast_left > 0.0 and Game.toast != "":
+		chat_label.text = Game.toast
+		chat_button.visible = false
+	else:
+		chat_label.text = Game.hint()
+		chat_button.visible = false
 
 func _chip(parent: Control, pos: Vector2, color: Color) -> Label:
 	var label := Label.new()
@@ -970,10 +1031,6 @@ func _refresh_now() -> void:
 	res_stone.text = "Stone %d" % int(Game.save.get("stone", 0))
 	res_gems.text = "Gems %d" % int(Game.save.get("gems", 0))
 	res_known.text = "Known %d/1000" % int(Game.save.get("discovered", 0))
-	hint_label.text = Game.hint()
-	var step: int = int(Game.save["tutorial_step"])
-	intro_panel.visible = step == 0 and not Game.at_menu
-	note_panel.visible = step == 5 and not Game.at_menu
 	menu_panel.visible = Game.at_menu
 	var playing: bool = not Game.at_menu
 	if not playing:
