@@ -18,6 +18,9 @@ var place_body: VBoxContainer
 var back_button: Button
 var rail_button: Button
 var garden_button: Button
+var train_panel: Panel
+var train_list: VBoxContainer
+var _refresh_queued := false
 var tex_field: Texture2D = preload("res://art/regions/field.jpg")
 var tex_farm: Texture2D = preload("res://art/regions/farm.jpg")
 var tex_mine: Texture2D = preload("res://art/regions/mine.jpg")
@@ -67,7 +70,7 @@ func _draw() -> void:
 		_draw_portal_tags()
 	elif scene == "train":
 		_paint(tex_train)
-		draw_string(ThemeDB.fallback_font, Vector2(170, 240), "Dummy", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+		_draw_drill()
 	elif scene == "garden":
 		_paint(tex_garden)
 		_draw_extra_plots()
@@ -79,7 +82,6 @@ func _paint(tex: Texture2D) -> void:
 
 func _draw_field() -> void:
 	_paint(tex_field)
-	_draw_extra_bushes()
 	_draw_rustle()
 	if int(Game.save.get("tutorial_step", 0)) >= 4:
 		draw_rect(Rect2(500, 16, 280, 48), Color(0.2, 0.16, 0.1, 0.82))
@@ -109,23 +111,65 @@ func _draw_rustle() -> void:
 func _draw_farm() -> void:
 	_paint(tex_farm)
 	_draw_sway()
-	_edge_sign(Vector2(24, 24), "Mine")
-	_edge_sign(Vector2(560, 24), "Stairway")
-	_edge_sign(Vector2(1040, 24), "Forest")
-	_edge_sign(Vector2(16, 330), "Arena")
-	_edge_sign(Vector2(1160, 330), "Portal")
-	_edge_sign(Vector2(24, 650), "Training")
-	draw_rect(Rect2(500, 656, 280, 48), Color(0.2, 0.16, 0.1, 0.82))
-	draw_string(ThemeDB.fallback_font, Vector2(560, 688), "To the field", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
-	_edge_sign(Vector2(1040, 650), "Garden")
+	for gate in Game.farm_gates():
+		var row: Dictionary = gate
+		var area: Rect2 = row["rect"]
+		draw_string(ThemeDB.fallback_font, area.position + Vector2(10, 28), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.15, 0.1, 0.06, 0.85))
+		draw_string(ThemeDB.fallback_font, area.position + Vector2(8, 26), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 	var buildings: Array = Game.data["buildings"]
 	for i in range(buildings.size()):
 		var rect: Rect2 = Game.building_rect(i)
 		var built: bool = int(Game.save["buildings"][i]) > 0
-		draw_rect(rect, Color(0.28, 0.2, 0.12, 0.88) if built else Color(0.16, 0.14, 0.1, 0.72))
+		_draw_pixel_building(i, rect, built)
 		var building: Dictionary = buildings[i]
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(12, 32), str(building["short"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(12, 58), "Lv %d" % int(Game.save["buildings"][i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, rect.size.y - 6), "%s %d" % [str(building["short"]), int(Game.save["buildings"][i])], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2118"))
+
+func _draw_pixel_building(index: int, rect: Rect2, built: bool) -> void:
+	var p := rect.position
+	var w := rect.size.x
+	var fade := 1.0 if built else 0.45
+	var wall := Color(0.77, 0.63, 0.45).lerp(Color(0.55, 0.58, 0.5), 1.0 - fade)
+	var roof := Color(0.55, 0.32, 0.24).lerp(Color(0.4, 0.4, 0.38), 1.0 - fade)
+	var ground := p.y + rect.size.y - 18.0
+	if index == 3:
+		draw_rect(Rect2(p.x + 18, ground - 36, 18, 40), wall)
+		draw_rect(Rect2(p.x + w - 40, ground - 36, 18, 40), wall)
+		draw_rect(Rect2(p.x + 14, ground - 44, w - 28, 12), Color("cfc3a4"))
+		return
+	if index == 6:
+		draw_circle(Vector2(p.x + w * 0.5, ground - 16), 28, wall)
+		draw_circle(Vector2(p.x + w * 0.5, ground - 28), 16, Color("9fd0c8") if built else wall)
+		return
+	draw_rect(Rect2(p.x + 16, ground - 34, w - 32, 36), wall)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(p.x + 8, ground - 32),
+		Vector2(p.x + w * 0.5, ground - 58),
+		Vector2(p.x + w - 8, ground - 32),
+	]), roof)
+	if index == 1:
+		draw_rect(Rect2(p.x + w - 40, ground - 70, 12, 28), Color("6d6258"))
+		if built:
+			draw_circle(Vector2(p.x + w - 34, ground - 76), 4, Color("d9d2c8"))
+	elif index == 2:
+		draw_rect(Rect2(p.x + 20, ground - 40, w - 40, 8), Color("c4564a"))
+	elif index == 4:
+		draw_circle(Vector2(p.x + w * 0.5, ground - 16), 8, Color("8ec8d8"))
+	elif index == 5:
+		var spin := 16.0 if int(Time.get_ticks_msec() / 420) % 2 == 0 else -16.0
+		var hub := Vector2(p.x + w * 0.72, ground - 48)
+		draw_line(Vector2(p.x + w * 0.72, ground), hub, Color("8a6238"), 3.0)
+		draw_line(hub, hub + Vector2(spin, -10), Color("f0e2c4"), 3.0)
+		draw_line(hub, hub + Vector2(-spin, 8), Color("f0e2c4"), 3.0)
+	draw_rect(Rect2(p.x + w * 0.45, ground - 16, 12, 16), Color("5c3b28"))
+
+func _draw_drill() -> void:
+	if Game.drill_id < 0 or Game.drill_id >= Game.creatures.size():
+		draw_string(ThemeDB.fallback_font, Vector2(180, 250), "Dummy", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+		return
+	var hop := 10.0 if int(Time.get_ticks_msec() / 140) % 2 == 0 else 0.0
+	var creature: Dictionary = Game.creatures[Game.drill_id]
+	_draw_creature(Vector2(250, 390 - hop), int(creature["color"]), 3.0)
+	draw_string(ThemeDB.fallback_font, Vector2(180, 250), "Atk %d" % Game.pet_attack(Game.drill_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color("f4efe2"))
 
 func _draw_sway() -> void:
 	var frame: int = int(Time.get_ticks_msec() / 420) % 2
@@ -181,7 +225,7 @@ func _draw_spa() -> void:
 			continue
 		var spot := Vector2(860, 120 + i * 90)
 		draw_rect(Rect2(spot + Vector2(-20, 10), Vector2(220, 36)), Color("6a4a32"))
-		if pet >= 0:
+		if pet >= 0 and pet < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet]
 			_draw_creature(spot + Vector2(40, 8), int(creature["color"]), 2.0)
 			var left: int = Game.seconds_left(pet)
@@ -228,6 +272,8 @@ func _build_ui() -> void:
 	back_button = _button("Back to farm", Vector2(24, 640), Vector2(240, 56), func() -> void: Game.go("farm"))
 	rail_button = _button("Raise rail", Vector2(980, 24), Vector2(260, 56), Game.upgrade_arena)
 	garden_button = _button("Plant the other half", Vector2(860, 24), Vector2(380, 56), Game.upgrade_garden)
+	train_panel = _panel(Vector2(740, 80), Vector2(510, 540))
+	train_list = _list_in(train_panel, "Training dummy")
 
 func _label(pos: Vector2, width: float, font_size: int) -> Label:
 	var label := Label.new()
@@ -328,7 +374,7 @@ func _toggle_buildings() -> void:
 func _clear(list: VBoxContainer) -> void:
 	for child in list.get_children():
 		list.remove_child(child)
-		child.free()
+		child.queue_free()
 
 func _fill_deeds() -> void:
 	_clear(deed_list)
@@ -436,9 +482,9 @@ func _fill_place() -> void:
 	if index < 0:
 		return
 	var building: Dictionary = Game.data["buildings"][index]
-	var title: Label = place_body.get_parent().get_parent().get_child(0)
-	if title is Label:
-		title.text = str(building["name"])
+	var node: Node = place_body.get_parent().get_parent().get_child(0)
+	if node is Label:
+		(node as Label).text = str(building["name"])
 	var blurb := Label.new()
 	blurb.text = str(building["blurb"])
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -495,8 +541,48 @@ func _building_index(id: String) -> int:
 			return i
 	return -1
 
+func _fill_train() -> void:
+	_clear(train_list)
+	var ids: Array = Game.trainable_ids()
+	if ids.is_empty():
+		var empty := Label.new()
+		empty.text = "Catch a pet in the field, then send them here."
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.custom_minimum_size = Vector2(440, 70)
+		empty.add_theme_font_size_override("font_size", 20)
+		train_list.add_child(empty)
+		return
+	for id in ids:
+		var pet_id: int = int(id)
+		if pet_id < 0 or pet_id >= Game.creatures.size():
+			continue
+		var creature: Dictionary = Game.creatures[pet_id]
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", _box_style(Color(0.16, 0.13, 0.09, 0.96)))
+		var line := HBoxContainer.new()
+		row.add_child(line)
+		var label := Label.new()
+		label.text = "%s\nAtk %d" % [str(creature["name"]), Game.pet_attack(pet_id)]
+		label.custom_minimum_size = Vector2(250, 52)
+		label.add_theme_font_size_override("font_size", 18)
+		line.add_child(label)
+		var button := Button.new()
+		button.text = "Hitting" if Game.drill_id == pet_id else "Train"
+		button.disabled = Game.drill_id >= 0
+		button.custom_minimum_size = Vector2(120, 48)
+		button.pressed.connect(Game.start_drill.bind(pet_id))
+		line.add_child(button)
+		train_list.add_child(row)
+
 func _refresh() -> void:
-	if Game.save.is_empty():
+	if _refresh_queued:
+		return
+	_refresh_queued = true
+	call_deferred("_refresh_now")
+
+func _refresh_now() -> void:
+	_refresh_queued = false
+	if Game.save.is_empty() or treats_label == null:
 		return
 	treats_label.text = "Treats %d     Known %d / 1000" % [int(Game.save["treats"]), int(Game.save["discovered"])]
 	hint_label.text = Game.hint()
@@ -514,6 +600,7 @@ func _refresh() -> void:
 	garden_button.visible = Game.scene_id == "garden" and int(Game.save.get("garden_plots", 1)) < 2
 	spa_panel.visible = Game.scene_id == "spa"
 	place_panel.visible = inside and Game.scene_id != "spa"
+	train_panel.visible = Game.scene_id == "train"
 	if deeds_panel.visible:
 		_fill_deeds()
 	if buildings_panel.visible:
@@ -522,4 +609,6 @@ func _refresh() -> void:
 		_fill_spa()
 	if place_panel.visible:
 		_fill_place()
+	if train_panel.visible:
+		_fill_train()
 	queue_redraw()

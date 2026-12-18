@@ -19,6 +19,10 @@ var rng := RandomNumberGenerator.new()
 var _save_wait := 0.0
 var rustle: Array = []
 var rustle_player: AudioStreamPlayer
+var ambience: AudioStreamPlayer
+var ambience_key := ""
+var drill_id := -1
+var drill_left := 0.0
 
 func _ready() -> void:
 	rng.randomize()
@@ -33,6 +37,9 @@ func _ready() -> void:
 	var stream: AudioStream = load("res://art/sfx/rustle.wav") as AudioStream
 	if stream != null:
 		rustle_player.stream = stream
+	ambience = AudioStreamPlayer.new()
+	ambience.volume_db = -18.0
+	add_child(ambience)
 	_load_or_new()
 	_release_rested()
 	changed.emit()
@@ -49,6 +56,8 @@ func _process(delta: float) -> void:
 			spawn_acc -= 1.0
 			_spawn_tick()
 	_release_rested()
+	_tick_drill(delta)
+	_sync_ambience()
 	_save_wait += delta
 	if _save_wait > 8.0:
 		_save_wait = 0.0
@@ -66,28 +75,12 @@ func click_world(pos: Vector2) -> void:
 			_tap_animal(hit)
 			return
 	elif scene_id == "farm":
-		if pos.y < 160.0:
-			if pos.x < 360.0:
-				go("mine")
-			elif pos.x > 920.0:
-				go("forest")
-			else:
-				go("stair")
-			return
-		if pos.y > 630.0:
-			if pos.x < 360.0:
-				go("train")
-			elif pos.x > 920.0:
-				go("garden")
-			else:
-				go("field")
-			return
-		if pos.x < 100.0:
-			go("arena")
-			return
-		if pos.x > 1180.0:
-			go("portal")
-			return
+		for gate in farm_gates():
+			var row: Dictionary = gate
+			var area: Rect2 = row["rect"]
+			if area.has_point(pos):
+				go(str(row["id"]))
+				return
 		var building: int = _building_at(pos)
 		if building >= 0:
 			go(str(data["buildings"][building]["id"]))
@@ -100,7 +93,7 @@ func click_world(pos: Vector2) -> void:
 			tell("This pad is waiting for a later mechanic.")
 	elif scene_id == "train":
 		if Rect2(150, 250, 280, 260).has_point(pos):
-			tell("The dummy waits. Training opens with leveled pets.")
+			tell("Choose a pet from the list. They will hit the dummy.")
 
 func go(next: String) -> void:
 	var lock := region_lock(next)
@@ -179,18 +172,30 @@ func tend(pet_id: int) -> void:
 	if scene_id != "spa":
 		tell("Open the Health Spa on the farm.")
 		return
-	if pet_id < 0 or pet_id >= 1000:
+	if pet_id < 0 or pet_id >= 1000 or pet_id >= creatures.size():
 		return
+	if data.is_empty() or not data.has("care_needs"):
+		return
+	var needs: Array = data["care_needs"]
 	var times: Array = save["times"]
 	var awakened: Array = save["awakened"]
+	if pet_id >= times.size() or pet_id >= awakened.size():
+		return
 	if int(times[pet_id]) <= 0 or int(awakened[pet_id]) > 0:
 		return
 	var rest: Array = save["rest_until"]
+	if pet_id >= rest.size():
+		return
 	if float(rest[pet_id]) > Time.get_unix_time_from_system():
 		tell("Already in a bed.")
 		return
 	var rarity: int = int(creatures[pet_id]["rarity"])
-	var spa: int = int(save["buildings"][4])
+	if rarity < 0 or rarity >= needs.size():
+		return
+	var buildings: Array = save["buildings"]
+	if buildings.size() < 5:
+		return
+	var spa: int = int(buildings[4])
 	if spa < 1:
 		tell("Build the Health Spa first.")
 		return
@@ -202,8 +207,11 @@ func tend(pet_id: int) -> void:
 	if int(save["treats"]) < cost:
 		tell("That tending needs %d treats." % cost)
 		return
-	save["treats"] = int(save["treats"]) - cost
 	var care: Array = save["care"]
+	if pet_id >= care.size() or not save.has("beds") or bed >= save["beds"].size():
+		tell("The spa beds are not ready.")
+		return
+	save["treats"] = int(save["treats"]) - cost
 	care[pet_id] = int(data["care_needs"][rarity])
 	var seconds: int = _care_seconds(rarity, spa)
 	rest[pet_id] = Time.get_unix_time_from_system() + seconds
@@ -346,6 +354,8 @@ func _heal_save() -> void:
 		save["arena_rail"] = 0
 	if not save.has("garden_plots"):
 		save["garden_plots"] = 1
+	if typeof(save.get("pet_stats")) != TYPE_DICTIONARY:
+		save["pet_stats"] = {}
 	var allowed := ["field", "farm", "hall", "smith", "shop", "altar", "spa", "tomorrow", "chamber", "mine", "stair", "forest", "arena", "portal", "train", "garden"]
 	scene_id = str(save.get("scene", "field"))
 	if not allowed.has(scene_id):
@@ -627,25 +637,118 @@ func _animal_at(pos: Vector2) -> int:
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
-		Vector2(538, 300), Vector2(742, 300),
-		Vector2(538, 430), Vector2(742, 430),
-		Vector2(340, 365), Vector2(940, 365),
+		Vector2(275, 312), Vector2(640, 306), Vector2(1005, 308),
+		Vector2(275, 512), Vector2(640, 518), Vector2(1005, 512),
 	]
 	return spots[index % spots.size()]
 
 func building_rect(index: int) -> Rect2:
 	var rects: Array[Rect2] = [
-		Rect2(450, 228, 190, 76),
-		Rect2(830, 172, 190, 76),
-		Rect2(700, 372, 190, 76),
-		Rect2(188, 292, 168, 68),
-		Rect2(318, 482, 176, 76),
-		Rect2(548, 548, 180, 68),
-		Rect2(990, 392, 168, 68),
+		Rect2(448, 214, 156, 108),
+		Rect2(688, 214, 156, 108),
+		Rect2(448, 392, 156, 108),
+		Rect2(196, 500, 132, 96),
+		Rect2(688, 392, 156, 108),
+		Rect2(980, 168, 132, 96),
+		Rect2(980, 500, 132, 96),
 	]
 	if index < 0 or index >= rects.size():
 		return Rect2()
 	return rects[index]
+
+func farm_gates() -> Array:
+	return [
+		{"id": "mine", "rect": Rect2(8, 4, 190, 76), "label": "Mine"},
+		{"id": "stair", "rect": Rect2(545, 0, 190, 72), "label": "Stairway"},
+		{"id": "forest", "rect": Rect2(1082, 4, 190, 76), "label": "Forest"},
+		{"id": "arena", "rect": Rect2(0, 248, 148, 86), "label": "Arena"},
+		{"id": "portal", "rect": Rect2(1132, 248, 148, 86), "label": "Portal"},
+		{"id": "train", "rect": Rect2(0, 632, 200, 84), "label": "Training"},
+		{"id": "field", "rect": Rect2(545, 646, 190, 74), "label": "Field"},
+		{"id": "garden", "rect": Rect2(1080, 632, 200, 84), "label": "Garden"},
+	]
+
+func trainable_ids() -> Array:
+	var ids: Array = []
+	if save.is_empty() or not save.has("times"):
+		return ids
+	var times: Array = save["times"]
+	var rest: Array = save["rest_until"]
+	var now: float = Time.get_unix_time_from_system()
+	for i in range(mini(times.size(), creatures.size())):
+		if int(times[i]) > 0 and i < rest.size() and float(rest[i]) <= now:
+			ids.append(i)
+			if ids.size() >= 24:
+				break
+	return ids
+
+func pet_attack(id: int) -> int:
+	return int(_ensure_stats(id)["atk"])
+
+func start_drill(pet_id: int) -> void:
+	if scene_id != "train":
+		tell("Take them to the training yard.")
+		return
+	if drill_id >= 0:
+		tell("Someone is already hitting the dummy.")
+		return
+	if pet_id < 0 or pet_id >= creatures.size():
+		return
+	if int(save["times"][pet_id]) <= 0:
+		return
+	drill_id = pet_id
+	drill_left = 3.2
+	tell("%s steps up to the dummy." % str(creatures[pet_id]["name"]))
+
+func _ensure_stats(id: int) -> Dictionary:
+	if typeof(save.get("pet_stats")) != TYPE_DICTIONARY:
+		save["pet_stats"] = {}
+	var stats: Dictionary = save["pet_stats"]
+	var key := str(id)
+	if not stats.has(key) or typeof(stats[key]) != TYPE_DICTIONARY:
+		var rarity := 0
+		if id >= 0 and id < creatures.size():
+			rarity = int(creatures[id]["rarity"])
+		stats[key] = {"hp": 2 + rarity, "atk": 1 + rarity, "def": 1 + rarity, "spd": 1 + rarity}
+	var block: Dictionary = stats[key]
+	if not block.has("atk"):
+		block["atk"] = 1
+	return block
+
+func _tick_drill(delta: float) -> void:
+	if drill_id < 0:
+		return
+	drill_left -= delta
+	if drill_left > 0.0:
+		return
+	if drill_id < creatures.size():
+		var block := _ensure_stats(drill_id)
+		block["atk"] = int(block["atk"]) + 1
+		tell("%s's attack is now %d." % [str(creatures[drill_id]["name"]), int(block["atk"])])
+		write_save()
+	drill_id = -1
+	drill_left = 0.0
+
+func _sync_ambience() -> void:
+	if ambience == null:
+		return
+	var key := "room" if _is_building(scene_id) else scene_id
+	if key == ambience_key:
+		return
+	ambience_key = key
+	var path := "res://art/sfx/%s.wav" % key
+	if not FileAccess.file_exists(path):
+		ambience.stop()
+		return
+	var wav: AudioStream = load(path) as AudioStream
+	if wav == null:
+		ambience.stop()
+		return
+	var copy: AudioStream = wav.duplicate() as AudioStream
+	if copy is AudioStreamWAV:
+		(copy as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	ambience.stream = copy
+	ambience.play()
 
 func upgrade_arena() -> void:
 	var level: int = int(save.get("arena_rail", 0))
