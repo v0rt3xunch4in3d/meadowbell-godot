@@ -209,6 +209,8 @@ func _opt_tex(path: String) -> Texture2D:
 func _draw_field() -> void:
 	_paint(tex_field)
 	_draw_bushes()
+	if Game.portal_left() > 0:
+		draw_string(ThemeDB.fallback_font, Vector2(24, 78), "Brisk meadow", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 	_draw_leaves()
 	for animal in Game.alive:
 		if not animal["alive"]:
@@ -309,9 +311,11 @@ func _draw_plots() -> void:
 		draw_multiline_string(ThemeDB.fallback_font, rect.position + Vector2(18, 36), Game.plot_label(i), HORIZONTAL_ALIGNMENT_LEFT, 170, 22, 4, Color("f4efe2"))
 
 func _draw_outing(title: String, line: String) -> void:
-	draw_rect(Rect2(360, 80, 560, 90), Color(0.1, 0.1, 0.08, 0.55))
+	draw_rect(Rect2(360, 70, 620, 130), Color(0.1, 0.1, 0.08, 0.55))
 	draw_string(ThemeDB.fallback_font, Vector2(380, 114), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("f4efe2"))
 	draw_string(ThemeDB.fallback_font, Vector2(380, 148), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
+	if Game.scene_id == "mine" or Game.scene_id == "forest":
+		draw_string(ThemeDB.fallback_font, Vector2(380, 176), "With you: " + Game.travel_line(), HORIZONTAL_ALIGNMENT_LEFT, 520, 16, Color("f4efe2"))
 
 func _draw_battle() -> void:
 	draw_rect(Rect2(40, 120, 1200, 500), Color(0.08, 0.1, 0.08, 0.72))
@@ -458,7 +462,9 @@ func _draw_exits() -> void:
 		draw_string(ThemeDB.fallback_font, area.position + Vector2(15, 38), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
 func _draw_portal_tags() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(210, 230), "Portal", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	var left: int = Game.portal_left()
+	var portal_line := "Feed 5 treats" if left <= 0 else "Brisk %ds" % left
+	draw_string(ThemeDB.fallback_font, Vector2(210, 230), portal_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 	draw_string(ThemeDB.fallback_font, Vector2(560, 220), "Chamber", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 	draw_string(ThemeDB.fallback_font, Vector2(940, 230), "Later", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
@@ -1208,6 +1214,14 @@ func _fill_place() -> void:
 		scoop.custom_minimum_size = Vector2(360, 52)
 		scoop.pressed.connect(Game.buy_scoop)
 		place_body.add_child(scoop)
+	if Game.scene_id == "smith" and level > 0:
+		var mallet := Button.new()
+		mallet.text = "Buy wooden mallet  8 treats"
+		mallet.custom_minimum_size = Vector2(360, 52)
+		mallet.pressed.connect(Game.buy_mallet)
+		place_body.add_child(mallet)
+	if index == 1 or index == 2 or index == 4:
+		_fill_desk(index)
 	if Game.scene_id == "hall":
 		var header := Label.new()
 		header.text = "Awakened pets staying here"
@@ -1269,6 +1283,48 @@ func _fill_field() -> void:
 			button.add_theme_font_size_override("font_size", 14)
 			row.add_child(button)
 		field_list.add_child(row)
+
+func _fill_desk(index: int) -> void:
+	var header := Label.new()
+	header.text = "Desk"
+	header.add_theme_font_size_override("font_size", 22)
+	place_body.add_child(header)
+	var sitting: int = Game.desk_pet(index)
+	var desk := Button.new()
+	if sitting >= 0 and sitting < Game.creatures.size():
+		desk.text = "Send %s back" % str(Game.creatures[sitting]["name"])
+	else:
+		desk.text = "Desk is empty"
+		desk.disabled = true
+	desk.custom_minimum_size = Vector2(360, 44)
+	desk.pressed.connect(Game.assign_desk.bind(index, -1))
+	place_body.add_child(desk)
+	var shown := 0
+	var awakened: Array = Game.save["awakened"]
+	for i in range(awakened.size()):
+		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
+			continue
+		if Game._worker_slot(i) >= 0:
+			continue
+		var line := HBoxContainer.new()
+		var label := Label.new()
+		label.text = str(Game.creatures[i]["name"])
+		label.custom_minimum_size = Vector2(240, 36)
+		line.add_child(label)
+		var pick := Button.new()
+		pick.text = "Assign"
+		pick.custom_minimum_size = Vector2(120, 36)
+		pick.pressed.connect(Game.assign_desk.bind(index, i))
+		line.add_child(pick)
+		place_body.add_child(line)
+		shown += 1
+		if shown >= 6:
+			break
+	if shown == 0 and sitting < 0:
+		var none := Label.new()
+		none.text = "Awaken a pet in the spa, then assign them here."
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		place_body.add_child(none)
 
 func _fill_workers() -> void:
 	_clear(worker_list)

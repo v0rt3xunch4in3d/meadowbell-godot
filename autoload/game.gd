@@ -101,7 +101,7 @@ func click_world(pos: Vector2) -> void:
 			_touch_building(building, pos)
 	elif scene_id == "portal":
 		if pos.distance_to(Vector2(280, 320)) < 120.0:
-			tell("The portal is quiet. It will take a charge later.")
+			feed_portal()
 		elif pos.distance_to(Vector2(640, 320)) < 140.0:
 			var chamber: int = _building_index("chamber")
 			if chamber >= 0 and int(save["buildings"][chamber]) <= 0:
@@ -146,6 +146,8 @@ func go(next: String) -> void:
 			animal["alive"] = false
 	scene_id = next
 	save["scene"] = next
+	if next == "mine" or next == "forest":
+		tell("With you: %s" % travel_line())
 	changed.emit()
 	write_save()
 
@@ -568,7 +570,7 @@ func _spawn_tick() -> void:
 			count += 1
 	if count >= cap:
 		return
-	if rng.randf() > 0.10:
+	if rng.randf() > (0.22 if portal_left() > 0 else 0.10):
 		return
 	var bushes: int = bush_count()
 	if bushes <= 0:
@@ -896,7 +898,102 @@ func _worker_slot(pet_id: int) -> int:
 	for i in range(hall_slot_count()):
 		if int(crew[i]) == pet_id:
 			return i
+	if typeof(save.get("crews")) == TYPE_DICTIONARY:
+		var crews: Dictionary = save["crews"]
+		for key in crews.keys():
+			var row: Variant = crews[key]
+			if typeof(row) != TYPE_ARRAY:
+				continue
+			for pet in row:
+				if int(pet) == pet_id:
+					return 100 + int(key)
 	return -1
+
+func desk_pet(index: int) -> int:
+	var row: Array = _desk_row(index)
+	if row.is_empty():
+		return -1
+	return int(row[0])
+
+func assign_desk(index: int, pet_id: int) -> void:
+	if index < 0 or index >= save["buildings"].size() or int(save["buildings"][index]) < 1:
+		tell("Build this place before anyone can work here.")
+		return
+	var row: Array = _desk_row(index)
+	if pet_id < 0:
+		row[0] = -1
+		save["crews"][str(index)] = row
+		tell("The desk is empty.")
+		changed.emit()
+		write_save()
+		return
+	if pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
+		return
+	var busy: int = _worker_slot(pet_id)
+	if busy >= 0 and busy != 100 + index:
+		tell("That pet is already working.")
+		return
+	row[0] = pet_id
+	save["crews"][str(index)] = row
+	tell("%s takes the desk." % str(creatures[pet_id]["name"]))
+	changed.emit()
+	write_save()
+
+func _desk_row(index: int) -> Array:
+	if typeof(save.get("crews")) != TYPE_DICTIONARY:
+		save["crews"] = {}
+	var crews: Dictionary = save["crews"]
+	var key := str(index)
+	var row: Variant = crews.get(key, [])
+	if typeof(row) != TYPE_ARRAY or (row as Array).size() < 1:
+		row = [-1]
+		crews[key] = row
+	return row
+
+func travel_line() -> String:
+	var ids: Array = _travel_pets()
+	if ids.is_empty():
+		return "nobody free. Awaken a pet, or pick a party in the arena."
+	var names: PackedStringArray = PackedStringArray()
+	for id in ids:
+		names.append(str(creatures[int(id)]["name"]))
+	return ", ".join(names)
+
+func portal_left() -> int:
+	return maxi(0, int(ceil(float(save.get("portal_until", 0)) - Time.get_unix_time_from_system())))
+
+func feed_portal() -> void:
+	if portal_left() > 0:
+		tell("The meadow is already brisk for %d seconds." % portal_left())
+		return
+	if int(save["treats"]) < 5:
+		tell("Feeding the portal costs 5 treats.")
+		return
+	save["treats"] = int(save["treats"]) - 5
+	save["portal_until"] = Time.get_unix_time_from_system() + 120.0
+	tell("The meadow turns brisk for 2 minutes.")
+	changed.emit()
+	write_save()
+
+func buy_mallet() -> void:
+	if save["buildings"].size() < 2 or int(save["buildings"][1]) < 1:
+		tell("Build the Blacksmith first.")
+		return
+	if int(save["treats"]) < 8:
+		tell("A wooden mallet costs 8 treats.")
+		return
+	save["treats"] = int(save["treats"]) - 8
+	var bag: Array = save["bag"]
+	bag.append("Wooden mallet")
+	var gear: Dictionary = save["gear"]
+	if str(gear.get("main_hand", "")) == "":
+		gear["main_hand"] = "Wooden mallet"
+		tell("Wooden mallet equipped in the main hand.")
+	else:
+		tell("Wooden mallet packed. The main hand is already full.")
+	_grant_workers(1, 2)
+	changed.emit()
+	write_save()
 
 func _empty_workers() -> Array:
 	var out: Array = []
@@ -1094,6 +1191,8 @@ func _heal_field() -> void:
 		save["field_paid"] = now
 	if not save.has("tier_cap"):
 		save["tier_cap"] = 3
+	if not save.has("portal_until"):
+		save["portal_until"] = 0
 	if typeof(save.get("gear")) != TYPE_DICTIONARY:
 		save["gear"] = _blank_gear()
 	else:
