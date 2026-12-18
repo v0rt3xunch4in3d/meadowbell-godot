@@ -475,6 +475,7 @@ func _fresh_save() -> Dictionary:
 		"field_bank": _blank_bank(),
 		"field_seen": Time.get_unix_time_from_system(),
 		"field_paid": Time.get_unix_time_from_system(),
+		"tier_cap": 3,
 		"gear": _blank_gear(),
 	}
 
@@ -557,27 +558,28 @@ func _zeros(n: int) -> Array:
 	return out
 
 func _spawn_tick() -> void:
-	var cap: int = 3 if _awakened_count() < 1 else mini(12, 5 + _awakened_count())
+	var cap: int = 1 if int(save.get("tutorial_step", 0)) < 6 else mini(4, 2 + int(_awakened_count() / 2))
 	var count := 0
 	for animal in alive:
 		if animal["alive"]:
 			count += 1
 	if count >= cap:
 		return
-	# A bush rustles, then the pet steps out.
-	var chance: float = 0.08 if _awakened_count() < 1 else 0.16
-	for i in range(bush_count()):
-		if count >= cap:
-			return
-		if rng.randf() > chance:
-			continue
+	if rng.randf() > 0.10:
+		return
+	var bushes: int = bush_count()
+	if bushes <= 0:
+		return
+	var start: int = rng.randi_range(0, bushes - 1)
+	for n in range(bushes):
+		var i: int = (start + n) % bushes
 		if _tuft_busy(i):
 			continue
 		var id: int = _pick_basic()
 		if id < 0:
-			continue
+			return
 		_queue_rustle(id, i)
-		count += 1
+		return
 
 func _ensure_one_animal() -> void:
 	for animal in alive:
@@ -720,15 +722,17 @@ func _release_rested() -> void:
 		write_save()
 
 func _pick_basic() -> int:
-	var awake := _awakened_count()
-	var weights := [0.74, 0.18, 0.06, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	var weights: Array[float] = [0.84, 0.11, 0.04, 0.01, 0.008, 0.008, 0.006, 0.004, 0.003, 0.002, 0.001]
+	var luck: int = int(power_perks()["luck"])
+	weights[0] = maxf(0.55, weights[0] - float(luck) * 0.01)
+	weights[2] = weights[2] + float(luck) * 0.004
+	weights[3] = weights[3] + float(luck) * 0.006
 	var sum := 0.0
-	var usable: Array = []
-	usable.resize(10)
+	var usable: Array[float] = []
+	usable.resize(11)
 	usable.fill(0.0)
-	for r in range(10):
-		var slots := _living_slots(r, awake)
-		if weights[r] <= 0.0 or slots <= 0:
+	for r in range(11):
+		if r >= weights.size() or open_count(r) <= 0 or weights[r] <= 0.0:
 			continue
 		usable[r] = weights[r]
 		sum += weights[r]
@@ -736,28 +740,51 @@ func _pick_basic() -> int:
 		return 0
 	var roll := rng.randf() * sum
 	var rarity := 0
-	for r in range(10):
-		roll -= float(usable[r])
+	for r in range(11):
+		roll -= usable[r]
 		rarity = r
 		if roll <= 0.0:
 			break
-	var slots := _living_slots(rarity, awake)
+	var slots: int = open_count(rarity)
 	if slots <= 0:
 		return 0
 	return _rarity_start(rarity) + rng.randi_range(0, slots - 1)
 
-func _living_slots(rarity: int, awakened: int) -> int:
-	if rarity < 0 or rarity > 9:
+func open_count(rarity: int) -> int:
+	if rarity < 0 or rarity > 10:
+		return 0
+	if rarity > rarity_cap():
 		return 0
 	var counts: Array = data["rarity_count"]
-	var gate: Array = data["living_gate"]
-	if awakened < 1:
-		return 8 if rarity == 0 else 0
-	if awakened < int(gate[rarity]):
+	if int(save.get("tutorial_step", 0)) < 6:
+		return 10 if rarity == 0 else 0
+	var dust: int = int(save.get("stardust", 0))
+	var amount := 0
+	if rarity == 0:
+		amount = 8 + dust * 2
+	elif rarity == 1:
+		amount = 1 + int(dust / 4)
+	elif rarity == 2:
+		amount = 1 + int(dust / 10)
+	elif rarity == 3:
+		amount = 1
+	else:
+		amount = 1 + int(dust / 20)
+	return mini(int(counts[rarity]), amount)
+
+func pool_total() -> int:
+	var total := 0
+	for r in range(11):
+		total += open_count(r)
+	return mini(1000, total)
+
+func rarity_cap() -> int:
+	if int(save.get("tutorial_step", 0)) < 6:
 		return 0
-	var base := 10 if rarity == 0 else (2 if rarity == 1 else 1)
-	var extra := awakened * 2 if rarity == 0 else int((awakened - int(gate[rarity])) / (2 if rarity <= 2 else 5))
-	return mini(int(counts[rarity]), base + extra)
+	return mini(10, int(save.get("tier_cap", 3)))
+
+func _living_slots(rarity: int, _awakened: int) -> int:
+	return open_count(rarity)
 
 func _rarity_start(rarity: int) -> int:
 	var counts: Array = data["rarity_count"]
@@ -774,33 +801,27 @@ func _awakened_count() -> int:
 	return n
 
 func _care_cost(rarity: int, spa: int) -> int:
-	if spa >= 5 and rarity < 3:
+	if spa >= 80 and rarity < 3:
 		return 0
 	var base := int(data["care_cost"][rarity])
-	var discount := 0
-	if spa >= 3:
-		discount = mini(2, spa - 2)
+	var discount: int = mini(8, int(spa / 8))
 	return maxi(1, base - discount)
 
 func _care_seconds(rarity: int, spa: int) -> int:
 	var step: float = clampf(float(rarity) / 10.0, 0.0, 1.0)
 	var base: int = int(round(10.0 + step * 590.0))
-	var cut: float = 0.0 if spa <= 1 else minf(0.45, float(spa - 1) * 0.1)
+	var cut: float = minf(0.45, float(spa) * 0.0045)
 	return maxi(8, int(round(float(base) * (1.0 - cut))))
 
-func _building_cap(index: int) -> int:
-	if index == 0:
-		return 180
-	return 5
+func _building_cap(_index: int) -> int:
+	return 100
 
 func _building_cost(index: int, level: int) -> int:
 	var building: Dictionary = data["buildings"][index]
-	if str(building["id"]) == "hall":
-		return maxi(6, int(round(10.0 * pow(1.16, float(level)))))
-	var base := 8
-	if building["id"] == "chamber":
-		base = 40
-	return int(round(float(base) * pow(2.15, float(level))))
+	var base := 6.0
+	if str(building["id"]) == "chamber":
+		base = 14.0
+	return maxi(4, int(round(base * pow(1.12, float(level)))))
 
 func _raise_block(index: int, level: int) -> String:
 	if level >= _building_cap(index):
@@ -900,11 +921,11 @@ func _animal_at(pos: Vector2) -> int:
 	return -1
 
 func bush_tier() -> int:
-	return mini(5, 1 + field_rank("bushes"))
+	var rank: int = field_rank("bushes")
+	return mini(5, 1 + int(rank / 20))
 
 func bush_count() -> int:
-	var steps: Array[int] = [6, 8, 9, 10, 11, 12]
-	return steps[mini(5, field_rank("bushes"))]
+	return mini(12, 6 + int(field_rank("bushes") / 16))
 
 func field_rank(key: String) -> int:
 	var up: Variant = save.get("field_up", {})
@@ -913,10 +934,10 @@ func field_rank(key: String) -> int:
 	return int((up as Dictionary).get(key, 0))
 
 func field_cost(key: String, rank: int) -> int:
-	var base := 12
+	var base := 4
 	if key == "gems" or key == "offline_rate" or key == "offline_hours":
-		base = 24
-	return int(round(float(base) * pow(1.85, float(rank))))
+		base = 8
+	return maxi(4, int(round(float(base) * pow(1.1, float(rank)))))
 
 func buy_field(key: String) -> void:
 	if not _field_keys().has(key):
@@ -925,7 +946,7 @@ func buy_field(key: String) -> void:
 		tell("Build the Field of Tomorrow first.")
 		return
 	var rank := field_rank(key)
-	if rank >= 5:
+	if rank >= 100:
 		tell("That purchase is already as high as it goes.")
 		return
 	if int(save["buildings"][5]) < rank + 1:
@@ -999,25 +1020,26 @@ func _add_bank(seconds: float) -> void:
 		bank[key] = float(bank.get(key, 0)) + _field_per_second(key) * seconds
 
 func _field_per_second(key: String) -> float:
-	var rank := field_rank(key)
+	var rank: int = mini(100, field_rank(key))
 	var per_minute := 0.0
 	if key == "treats":
-		per_minute = 1.0 + float(rank) * 1.5
+		per_minute = 0.35 + float(rank) * 0.12
 	elif key == "gold":
-		per_minute = 0.15 + float(rank) * 0.35
+		per_minute = 0.04 + float(rank) * 0.015
 	elif key == "wood" or key == "stone":
-		per_minute = 0.12 + float(rank) * 0.30
+		per_minute = 0.04 + float(rank) * 0.012
 	elif key == "gems":
-		per_minute = 0.02 + float(rank) * 0.04
+		per_minute = 0.004 + float(rank) * 0.003
 	return per_minute / 60.0
 
 func _offline_cap() -> float:
-	var hours: Array[int] = [2, 6, 12, 24, 72, 168]
-	return float(hours[mini(5, field_rank("offline_hours"))]) * 3600.0
+	var rank: int = mini(100, field_rank("offline_hours"))
+	var hours: float = 2.0 + (168.0 - 2.0) * (float(rank) / 100.0)
+	return hours * 3600.0
 
 func _offline_ratio() -> float:
-	var rates: Array[float] = [0.10, 0.25, 0.40, 0.55, 0.75, 0.90]
-	return rates[mini(5, field_rank("offline_rate"))]
+	var rank: int = mini(100, field_rank("offline_rate"))
+	return 0.10 + 0.80 * (float(rank) / 100.0)
 
 func _field_keys() -> Array[String]:
 	return ["bushes", "treats", "gold", "wood", "stone", "gems", "offline_hours", "offline_rate"]
@@ -1066,6 +1088,8 @@ func _heal_field() -> void:
 		save["field_seen"] = now
 	if not save.has("field_paid"):
 		save["field_paid"] = now
+	if not save.has("tier_cap"):
+		save["tier_cap"] = 3
 	if typeof(save.get("gear")) != TYPE_DICTIONARY:
 		save["gear"] = _blank_gear()
 	else:
@@ -1161,7 +1185,7 @@ func exits_for(id: String) -> Array:
 	return open
 
 func _exit_list(id: String) -> Array:
-	var south := Rect2(540, 640, 200, 72)
+	var south := Rect2(540, 516, 200, 64)
 	var north := Rect2(490, 140, 300, 58)
 	var west := Rect2(0, 300, 130, 80)
 	var east := Rect2(1150, 300, 130, 80)
@@ -1172,9 +1196,9 @@ func _exit_list(id: String) -> Array:
 			{"id": "forest", "rect": Rect2(1090, 140, 180, 58), "label": "Forest"},
 			{"id": "arena", "rect": Rect2(0, 300, 130, 80), "label": "Arena"},
 			{"id": "portal", "rect": Rect2(1150, 300, 130, 80), "label": "Portal"},
-			{"id": "train", "rect": Rect2(0, 640, 190, 72), "label": "Training"},
-			{"id": "field", "rect": Rect2(540, 640, 200, 72), "label": "Field"},
-			{"id": "garden", "rect": Rect2(1080, 640, 190, 72), "label": "Garden"},
+			{"id": "train", "rect": Rect2(0, 516, 190, 64), "label": "Training"},
+			{"id": "field", "rect": Rect2(540, 516, 200, 64), "label": "Field"},
+			{"id": "garden", "rect": Rect2(1080, 516, 190, 64), "label": "Garden"},
 		]
 	if id == "field":
 		return [
@@ -1323,7 +1347,7 @@ func _tick_outing(delta: float) -> void:
 	if prepared:
 		wait = 5.0
 	if scene_id == "stair":
-		wait = 8.0 if prepared else 12.0
+		wait = maxf(3.0, (8.0 if prepared else 12.0) - float(power_perks()["stair"]))
 	if outing_acc < wait:
 		return
 	outing_acc = 0.0
@@ -1462,8 +1486,14 @@ func start_battle(tier: int) -> void:
 	battle["pet_max"] = mx
 	battle["enemy_hp"] = int(enemy["hp"])
 	battle["enemy_max"] = int(enemy["hp"])
+	var opening: int = int(power_perks()["opening"])
+	if opening > 0:
+		battle["enemy_hp"] = maxi(1, int(battle["enemy_hp"]) - opening)
 	battle["acc"] = 0.0
-	tell("%s steps in." % str(enemy["name"]))
+	var line := "%s steps in." % str(enemy["name"])
+	if opening > 0:
+		line += " Opening hit %d." % opening
+	tell(line)
 	changed.emit()
 	write_save()
 
@@ -1572,12 +1602,46 @@ func _battle_stats(id: int) -> Dictionary:
 	if id >= 0 and id < creatures.size():
 		rarity = int(creatures[id]["rarity"])
 	var lv: int = pet_level(id)
+	var perk: Dictionary = power_perks()
 	return {
-		"hp": 12 + rarity * 6 + (lv - 1) * 8,
-		"atk": 3 + rarity * 2 + (lv - 1) * 3,
-		"def": 1 + rarity + (lv - 1) + int(save.get("arena_rail", 0)) / 8,
+		"hp": 12 + rarity * 6 + (lv - 1) * 8 + int(perk["hp"]),
+		"atk": 3 + rarity * 2 + (lv - 1) * 3 + int(perk["atk"]),
+		"def": 1 + rarity + (lv - 1) + int(save.get("arena_rail", 0)) / 8 + int(perk["def"]),
+		"spd": 4 + rarity + lv + int(perk["spd"]),
 		"lv": lv,
 	}
+
+func power_perks() -> Dictionary:
+	var hall := _building_level(0)
+	var smith := _building_level(1)
+	var shop := _building_level(2)
+	var altar := _building_level(3)
+	var tomorrow := _building_level(5)
+	var chamber := _building_level(6)
+	var claimed := 0
+	if typeof(save.get("deed_claimed")) == TYPE_ARRAY:
+		claimed = save["deed_claimed"].size()
+	return {
+		"hp": int(chamber / 10) + int(claimed / 4),
+		"atk": int(smith / 10) + int(claimed / 6),
+		"def": int(shop / 10) + int(claimed / 6),
+		"spd": int(hall / 20) + int(claimed / 8),
+		"stair": int(altar / 10),
+		"opening": int(smith / 10),
+		"luck": int(tomorrow / 25),
+	}
+
+func perk_line() -> String:
+	var perk: Dictionary = power_perks()
+	return "Pool %d/1000. +%d hp +%d atk +%d def +%d spd. Stair -%ds. Opening %d. Luck %d." % [
+		pool_total(), int(perk["hp"]), int(perk["atk"]), int(perk["def"]), int(perk["spd"]),
+		int(perk["stair"]), int(perk["opening"]), int(perk["luck"]),
+	]
+
+func _building_level(index: int) -> int:
+	if save.is_empty() or not save.has("buildings") or index < 0 or index >= save["buildings"].size():
+		return 0
+	return int(save["buildings"][index])
 
 func _enemy(tier: int) -> Dictionary:
 	if tier <= 1:
@@ -1671,11 +1735,17 @@ func upgrade_garden() -> void:
 	write_save()
 
 func _queue_rustle(id: int, tuft: int) -> void:
-	var spot: Dictionary = {"id": id, "tuft": tuft, "t": 0.55}
+	var spot: Dictionary = {"id": id, "tuft": tuft, "t": _rustle_time(id), "leaf": 0.0}
 	rustle.append(spot)
-	_burst_leaves(tuft)
+	_burst_leaves(tuft, 18)
 	if rustle_player != null and rustle_player.stream != null:
 		rustle_player.play()
+
+func _rustle_time(id: int) -> float:
+	var rarity := 0
+	if id >= 0 and id < creatures.size():
+		rarity = int(creatures[id]["rarity"])
+	return 2.0 + float(rarity) * 0.5
 
 func _tuft_busy(index: int) -> bool:
 	for item in rustle:
@@ -1691,30 +1761,34 @@ func _tick_rustle(delta: float) -> void:
 	for item in rustle:
 		var row: Dictionary = item
 		row["t"] = float(row["t"]) - delta
+		row["leaf"] = float(row.get("leaf", 0.0)) + delta
+		if float(row["leaf"]) >= 0.12 and float(row["t"]) > 0.0:
+			row["leaf"] = float(row["leaf"]) - 0.12
+			_burst_leaves(int(row["tuft"]), 6)
 		if float(row["t"]) <= 0.0:
 			_activate(int(row["id"]), _tuft_pos(int(row["tuft"])))
 		else:
 			keep.append(row)
 	rustle = keep
 
-func _burst_leaves(tuft: int) -> void:
+func _burst_leaves(tuft: int, count: int = 18) -> void:
 	var origin: Vector2 = _tuft_pos(tuft)
 	var colors: Array[Color] = _leaf_palette()
-	for i in range(8):
+	for i in range(count):
 		var leaf: Dictionary = {
-			"x": origin.x + rng.randf_range(-14.0, 14.0),
-			"y": origin.y + rng.randf_range(-10.0, 8.0),
-			"vx": rng.randf_range(-36.0, 36.0),
-			"vy": rng.randf_range(-58.0, -16.0),
-			"life": rng.randf_range(0.45, 0.85),
-			"max": 0.85,
+			"x": origin.x + rng.randf_range(-42.0, 42.0),
+			"y": origin.y + rng.randf_range(-36.0, 20.0),
+			"vx": rng.randf_range(-48.0, 48.0),
+			"vy": rng.randf_range(-70.0, -8.0),
+			"life": rng.randf_range(0.7, 1.2),
+			"max": 1.2,
 			"rot": rng.randf() * TAU,
 			"spin": rng.randf_range(-8.0, 8.0),
 			"color": colors[i % colors.size()],
 		}
 		leaves.append(leaf)
-	if leaves.size() > 96:
-		leaves = leaves.slice(leaves.size() - 96)
+	if leaves.size() > 220:
+		leaves = leaves.slice(leaves.size() - 220)
 
 func _leaf_palette() -> Array[Color]:
 	var tier := bush_tier()

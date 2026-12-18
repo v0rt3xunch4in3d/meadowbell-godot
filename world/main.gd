@@ -491,7 +491,7 @@ func _build_ui() -> void:
 	toast_label = _label(Vector2(16, 600), 700, 24)
 	toast_label.visible = false
 	_build_chat()
-	deeds_button = _button("Deeds", Vector2(40, 640), Vector2(180, 52), _toggle_deeds)
+	deeds_button = _button("Deeds", Vector2(40, 530), Vector2(180, 52), _toggle_deeds)
 	hall_level = _label(Vector2(1040, 66), 90, 18)
 	hall_up = _button("Up", Vector2(1130, 62), Vector2(130, 36), _upgrade_open_building)
 	hall_up.add_theme_font_size_override("font_size", 16)
@@ -513,13 +513,13 @@ func _build_ui() -> void:
 	place_body = _list_in(place_panel, "Building")
 	back_button = _button("Back to farm", Vector2(24, 640), Vector2(240, 56), func() -> void: Game.go("farm"))
 	back_button.visible = false
-	rail_button = _button("Raise rail", Vector2(560, 640), Vector2(280, 52), Game.upgrade_arena)
+	rail_button = _button("Raise rail", Vector2(980, 460), Vector2(260, 48), Game.upgrade_arena)
 	garden_button = _button("Plant the other half", Vector2(860, 24), Vector2(380, 56), Game.upgrade_garden)
 	train_panel = _panel(Vector2(740, 80), Vector2(510, 540))
 	train_list = _list_in(train_panel, "Training dummy")
 	arena_panel = _panel(Vector2(24, 90), Vector2(460, 530))
 	arena_list = _list_in(arena_panel, "Arena")
-	retreat_button = _button("Retreat", Vector2(980, 620), Vector2(220, 56), Game.retreat)
+	retreat_button = _button("Retreat", Vector2(980, 520), Vector2(220, 48), Game.retreat)
 	_build_menu()
 
 func _build_menu() -> void:
@@ -721,6 +721,7 @@ func _sync_menu() -> void:
 			_gear_text(gear, "ring_2"),
 			_gear_text(gear, "clothes"),
 		]
+		character_gear.text += "\n" + Game.perk_line()
 
 func _gear_text(gear: Dictionary, key: String) -> String:
 	var item := str(gear.get(key, ""))
@@ -761,11 +762,11 @@ func _build_resource_bar() -> void:
 
 func _build_chat() -> void:
 	chat_panel = Panel.new()
-	chat_panel.position = Vector2(240, 500)
-	chat_panel.size = Vector2(800, 128)
+	chat_panel.position = Vector2(0, 600)
+	chat_panel.size = Vector2(1280, 120)
 	chat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.08, 0.07, 0.92)
+	style.bg_color = Color(0.09, 0.08, 0.07, 0.64)
 	style.border_color = Color("e2c48a")
 	style.set_border_width_all(4)
 	style.set_content_margin_all(12)
@@ -773,14 +774,14 @@ func _build_chat() -> void:
 	layer.add_child(chat_panel)
 	chat_label = Label.new()
 	chat_label.position = Vector2(16, 12)
-	chat_label.size = Vector2(760, 72)
+	chat_label.size = Vector2(1100, 64)
 	chat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chat_label.add_theme_font_size_override("font_size", 16)
 	chat_label.add_theme_color_override("font_color", Color("f4efe2"))
 	chat_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chat_panel.add_child(chat_label)
 	chat_button = Button.new()
-	chat_button.position = Vector2(640, 84)
+	chat_button.position = Vector2(1100, 72)
 	chat_button.size = Vector2(140, 36)
 	chat_button.add_theme_font_size_override("font_size", 16)
 	chat_button.pressed.connect(_chat_advance)
@@ -1104,11 +1105,11 @@ func _fill_field() -> void:
 		var rank: int = Game.field_rank(key)
 		var row := HBoxContainer.new()
 		var label := Label.new()
-		label.text = "%s  %d/5" % [Game._field_name(key), rank]
+		label.text = "%s  %d/100" % [Game._field_name(key), rank]
 		label.custom_minimum_size = Vector2(280, 36)
 		label.add_theme_font_size_override("font_size", 16)
 		row.add_child(label)
-		if rank < 5:
+		if rank < 100:
 			var button := Button.new()
 			var need: int = rank + 1
 			if int(Game.save["buildings"][5]) < need:
