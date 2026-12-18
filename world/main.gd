@@ -163,7 +163,7 @@ func _opt_tex(path: String) -> Texture2D:
 
 func _draw_field() -> void:
 	_paint(tex_field)
-	_draw_rustle()
+	_draw_leaves()
 	for animal in Game.alive:
 		if not animal["alive"]:
 			continue
@@ -178,13 +178,18 @@ func _draw_extra_bushes() -> void:
 		draw_circle(tuft + Vector2(0, 6), 28, Color("3f6a3a"))
 		draw_circle(tuft + Vector2(0, -4), 22, Color("6d9a52"))
 
-func _draw_rustle() -> void:
-	var wobble: float = 7.0 if int(Time.get_ticks_msec() / 90) % 2 == 0 else -7.0
-	for item in Game.rustle:
-		var row: Dictionary = item
-		var tuft: Vector2 = Game._tuft_pos(int(row["tuft"]))
-		for blade in range(-2, 3):
-			draw_line(tuft + Vector2(blade * 8, 10), tuft + Vector2(blade * 8 + wobble, -26), Color("dfe8b0"), 3.0)
+func _draw_leaves() -> void:
+	for item in Game.leaves:
+		var leaf: Dictionary = item
+		var life: float = float(leaf["life"])
+		var fade: float = clampf(life / float(leaf["max"]), 0.0, 1.0)
+		var color: Color = leaf["color"]
+		color.a = fade
+		var pos := Vector2(float(leaf["x"]), float(leaf["y"]))
+		draw_set_transform(pos, float(leaf["rot"]), Vector2(1.0, 0.55 + fade * 0.45))
+		draw_rect(Rect2(-5, -2, 10, 4), color)
+		draw_rect(Rect2(-1, -2, 2, 4), Color(0.25, 0.35, 0.12, fade))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_farm() -> void:
 	_paint(tex_farm)

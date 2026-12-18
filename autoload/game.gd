@@ -19,6 +19,7 @@ var toast_left := 0.0
 var rng := RandomNumberGenerator.new()
 var _save_wait := 0.0
 var rustle: Array = []
+var leaves: Array = []
 var rustle_player: AudioStreamPlayer
 var ambience: AudioStreamPlayer
 var ambience_key := ""
@@ -62,6 +63,7 @@ func _process(delta: float) -> void:
 		return
 	if scene_id == "field":
 		_tick_rustle(delta)
+		_tick_leaves(delta)
 		_move_animals(delta)
 		spawn_acc += delta
 		while spawn_acc >= 1.0:
@@ -128,6 +130,7 @@ func go(next: String) -> void:
 		train_frac = 0.0
 	if scene_id == "field" and next != "field":
 		rustle.clear()
+		leaves.clear()
 	if next == "field":
 		for animal in alive:
 			animal["alive"] = false
@@ -1397,6 +1400,7 @@ func upgrade_garden() -> void:
 func _queue_rustle(id: int, tuft: int) -> void:
 	var spot: Dictionary = {"id": id, "tuft": tuft, "t": 0.55}
 	rustle.append(spot)
+	_burst_leaves(tuft)
 	if rustle_player != null and rustle_player.stream != null:
 		rustle_player.play()
 
@@ -1419,6 +1423,40 @@ func _tick_rustle(delta: float) -> void:
 		else:
 			keep.append(row)
 	rustle = keep
+
+func _burst_leaves(tuft: int) -> void:
+	var origin: Vector2 = _tuft_pos(tuft)
+	var colors: Array[Color] = [Color("8fbf62"), Color("dfe8b0"), Color("e2c56a"), Color("6d9a52")]
+	for i in range(8):
+		var leaf: Dictionary = {
+			"x": origin.x + rng.randf_range(-14.0, 14.0),
+			"y": origin.y + rng.randf_range(-10.0, 8.0),
+			"vx": rng.randf_range(-36.0, 36.0),
+			"vy": rng.randf_range(-58.0, -16.0),
+			"life": rng.randf_range(0.45, 0.85),
+			"max": 0.85,
+			"rot": rng.randf() * TAU,
+			"spin": rng.randf_range(-8.0, 8.0),
+			"color": colors[i % colors.size()],
+		}
+		leaves.append(leaf)
+	if leaves.size() > 96:
+		leaves = leaves.slice(leaves.size() - 96)
+
+func _tick_leaves(delta: float) -> void:
+	if leaves.is_empty():
+		return
+	var keep: Array = []
+	for item in leaves:
+		var leaf: Dictionary = item
+		leaf["vy"] = float(leaf["vy"]) + 70.0 * delta
+		leaf["x"] = float(leaf["x"]) + float(leaf["vx"]) * delta
+		leaf["y"] = float(leaf["y"]) + float(leaf["vy"]) * delta
+		leaf["rot"] = float(leaf["rot"]) + float(leaf["spin"]) * delta
+		leaf["life"] = float(leaf["life"]) - delta
+		if float(leaf["life"]) > 0.0:
+			keep.append(leaf)
+	leaves = keep
 
 func bed_count() -> int:
 	var spa: int = int(save["buildings"][4])
