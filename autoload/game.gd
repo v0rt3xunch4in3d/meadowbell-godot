@@ -11,6 +11,7 @@ var data: Dictionary = {}
 var creatures: Array = []
 var alive: Array = []
 var save: Dictionary = {}
+var at_menu := true
 var scene_id := "field"
 var spawn_acc := 0.0
 var toast := ""
@@ -50,6 +51,13 @@ func _process(delta: float) -> void:
 	if data.is_empty():
 		return
 	toast_left = maxf(0.0, toast_left - delta)
+	_release_rested()
+	_save_wait += delta
+	if _save_wait > 8.0:
+		_save_wait = 0.0
+		write_save()
+	if at_menu:
+		return
 	if scene_id == "field":
 		_tick_rustle(delta)
 		_move_animals(delta)
@@ -57,18 +65,13 @@ func _process(delta: float) -> void:
 		while spawn_acc >= 1.0:
 			spawn_acc -= 1.0
 			_spawn_tick()
-	_release_rested()
 	_tick_train(delta)
 	_tick_outing(delta)
 	_tick_battle(delta)
 	_sync_ambience()
-	_save_wait += delta
-	if _save_wait > 8.0:
-		_save_wait = 0.0
-		write_save()
 
 func click_world(pos: Vector2) -> void:
-	if int(save["tutorial_step"]) == 0:
+	if at_menu or int(save["tutorial_step"]) == 0:
 		return
 	for gate in exits_for(scene_id):
 		var row: Dictionary = gate
@@ -242,6 +245,15 @@ func tend(pet_id: int) -> void:
 	tell("%s is tucked in." % str(creatures[pet_id]["name"]))
 	changed.emit()
 	write_save()
+
+func open_menu() -> void:
+	write_save()
+	at_menu = true
+	changed.emit()
+
+func close_menu() -> void:
+	at_menu = false
+	changed.emit()
 
 func dismiss_intro() -> void:
 	if int(save["tutorial_step"]) == 0:

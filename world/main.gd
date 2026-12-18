@@ -33,23 +33,23 @@ var tex_arena: Texture2D = preload("res://art/regions/arena.jpg")
 var tex_portal: Texture2D = preload("res://art/regions/portal.jpg")
 var tex_train: Texture2D = preload("res://art/regions/train.jpg")
 var tex_garden: Texture2D = preload("res://art/regions/garden.jpg")
-var tex_arena_low: Texture2D = preload("res://art/regions/arena_wood_low.jpg")
-var tex_arena_mid: Texture2D = preload("res://art/regions/arena_wood_mid.jpg")
-var tex_arena_high: Texture2D = preload("res://art/regions/arena_wood_high.jpg")
-var tex_arena_stone: Texture2D = preload("res://art/regions/arena_stone.jpg")
-var tex_arena_copper: Texture2D = preload("res://art/regions/arena_copper.jpg")
-var tex_arena_steel: Texture2D = preload("res://art/regions/arena_steel.jpg")
-var tex_hall: Texture2D = preload("res://art/interiors/hall.jpg")
-var tex_smith: Texture2D = preload("res://art/interiors/smith.jpg")
-var tex_shop: Texture2D = preload("res://art/interiors/shop.jpg")
-var tex_spa_room: Texture2D = preload("res://art/interiors/spa.jpg")
-var tex_altar: Texture2D = preload("res://art/interiors/altar.jpg")
-var tex_field0: Texture2D = preload("res://art/interiors/field0.jpg")
-var tex_field1: Texture2D = preload("res://art/interiors/field1.jpg")
-var tex_field2: Texture2D = preload("res://art/interiors/field2.jpg")
-var tex_field3: Texture2D = preload("res://art/interiors/field3.jpg")
-var tex_field4: Texture2D = preload("res://art/interiors/field4.jpg")
-var tex_field5: Texture2D = preload("res://art/interiors/field5.jpg")
+var tex_arena_low: Texture2D
+var tex_arena_mid: Texture2D
+var tex_arena_high: Texture2D
+var tex_arena_stone: Texture2D
+var tex_arena_copper: Texture2D
+var tex_arena_steel: Texture2D
+var tex_hall: Texture2D
+var tex_smith: Texture2D
+var tex_shop: Texture2D
+var tex_spa_room: Texture2D
+var tex_altar: Texture2D
+var tex_field0: Texture2D
+var tex_field1: Texture2D
+var tex_field2: Texture2D
+var tex_field3: Texture2D
+var tex_field4: Texture2D
+var tex_field5: Texture2D
 var res_treats: Label
 var res_gold: Label
 var res_wood: Label
@@ -57,8 +57,26 @@ var res_stone: Label
 var res_gems: Label
 var res_known: Label
 var deeds_button: Button
+var menu_panel: Panel
 
 func _ready() -> void:
+	tex_arena_low = _opt_tex("res://art/regions/arena_wood_low.jpg")
+	tex_arena_mid = _opt_tex("res://art/regions/arena_wood_mid.jpg")
+	tex_arena_high = _opt_tex("res://art/regions/arena_wood_high.jpg")
+	tex_arena_stone = _opt_tex("res://art/regions/arena_stone.jpg")
+	tex_arena_copper = _opt_tex("res://art/regions/arena_copper.jpg")
+	tex_arena_steel = _opt_tex("res://art/regions/arena_steel.jpg")
+	tex_hall = _opt_tex("res://art/interiors/hall.jpg")
+	tex_smith = _opt_tex("res://art/interiors/smith.jpg")
+	tex_shop = _opt_tex("res://art/interiors/shop.jpg")
+	tex_spa_room = _opt_tex("res://art/interiors/spa.jpg")
+	tex_altar = _opt_tex("res://art/interiors/altar.jpg")
+	tex_field0 = _opt_tex("res://art/interiors/field0.jpg")
+	tex_field1 = _opt_tex("res://art/interiors/field1.jpg")
+	tex_field2 = _opt_tex("res://art/interiors/field2.jpg")
+	tex_field3 = _opt_tex("res://art/interiors/field3.jpg")
+	tex_field4 = _opt_tex("res://art/interiors/field4.jpg")
+	tex_field5 = _opt_tex("res://art/interiors/field5.jpg")
 	_build_ui()
 	Game.changed.connect(_refresh)
 	_refresh()
@@ -125,7 +143,18 @@ func _draw() -> void:
 	_draw_exits()
 
 func _paint(tex: Texture2D) -> void:
+	if tex == null:
+		draw_rect(Rect2(0, 0, 1280, 720), Color("241e14"))
+		return
 	draw_texture_rect(tex, Rect2(0, 0, 1280, 720), false)
+
+func _opt_tex(path: String) -> Texture2D:
+	if not FileAccess.file_exists(path):
+		return null
+	var res: Resource = load(path)
+	if res is Texture2D:
+		return res
+	return null
 
 func _draw_field() -> void:
 	_paint(tex_field)
@@ -293,17 +322,17 @@ func _draw_rail() -> void:
 
 func _arena_tex() -> Texture2D:
 	var key := Game.rail_art_key(int(Game.save.get("arena_rail", 0)))
-	if key == "wood_low":
+	if key == "wood_low" and tex_arena_low != null:
 		return tex_arena_low
-	if key == "wood_mid":
+	if key == "wood_mid" and tex_arena_mid != null:
 		return tex_arena_mid
-	if key == "wood_high":
+	if key == "wood_high" and tex_arena_high != null:
 		return tex_arena_high
-	if key == "stone":
+	if key == "stone" and tex_arena_stone != null:
 		return tex_arena_stone
-	if key == "copper":
+	if key == "copper" and tex_arena_copper != null:
 		return tex_arena_copper
-	if key == "steel":
+	if key == "steel" and tex_arena_steel != null:
 		return tex_arena_steel
 	return tex_arena
 
@@ -425,6 +454,39 @@ func _build_ui() -> void:
 	arena_panel = _panel(Vector2(24, 90), Vector2(460, 530))
 	arena_list = _list_in(arena_panel, "Arena")
 	retreat_button = _button("Retreat", Vector2(980, 620), Vector2(220, 56), Game.retreat)
+	_build_menu()
+
+func _build_menu() -> void:
+	menu_panel = Panel.new()
+	menu_panel.position = Vector2(340, 150)
+	menu_panel.size = Vector2(600, 380)
+	menu_panel.add_theme_stylebox_override("panel", _box_style(Color("243028")))
+	layer.add_child(menu_panel)
+	var title := Label.new()
+	title.text = "Meadowbell"
+	title.position = Vector2(40, 28)
+	title.size = Vector2(520, 64)
+	title.add_theme_font_size_override("font_size", 42)
+	title.add_theme_color_override("font_color", Color("f4efe2"))
+	menu_panel.add_child(title)
+	var carry := Button.new()
+	carry.text = "Continue"
+	carry.position = Vector2(40, 140)
+	carry.size = Vector2(520, 64)
+	carry.add_theme_font_size_override("font_size", 26)
+	carry.pressed.connect(Game.close_menu)
+	menu_panel.add_child(carry)
+	var fresh := Button.new()
+	fresh.text = "New game"
+	fresh.position = Vector2(40, 230)
+	fresh.size = Vector2(520, 64)
+	fresh.add_theme_font_size_override("font_size", 26)
+	fresh.pressed.connect(_new_game)
+	menu_panel.add_child(fresh)
+
+func _new_game() -> void:
+	Game.at_menu = false
+	Game.start_over()
 
 func _build_resource_bar() -> void:
 	var bar := Panel.new()
@@ -441,8 +503,16 @@ func _build_resource_bar() -> void:
 	res_gold = _chip(bar, Vector2(210, 10), Color("f0d056"))
 	res_wood = _chip(bar, Vector2(390, 10), Color("a56a3a"))
 	res_stone = _chip(bar, Vector2(570, 10), Color("b7b7b7"))
-	res_gems = _chip(bar, Vector2(760, 10), Color("d7f4ff"))
-	res_known = _chip(bar, Vector2(980, 10), Color("f4efe2"))
+	res_gems = _chip(bar, Vector2(700, 10), Color("d7f4ff"))
+	res_known = _chip(bar, Vector2(860, 10), Color("f4efe2"))
+	res_known.size = Vector2(280, 30)
+	var close_button := Button.new()
+	close_button.text = "X"
+	close_button.position = Vector2(1168, 6)
+	close_button.size = Vector2(80, 36)
+	close_button.add_theme_font_size_override("font_size", 22)
+	close_button.pressed.connect(Game.open_menu)
+	bar.add_child(close_button)
 	treats_label = res_treats
 
 func _chip(parent: Control, pos: Vector2, color: Color) -> Label:
@@ -827,21 +897,26 @@ func _refresh_now() -> void:
 	res_known.text = "Known %d/1000" % int(Game.save.get("discovered", 0))
 	hint_label.text = Game.hint()
 	var step: int = int(Game.save["tutorial_step"])
-	intro_panel.visible = step == 0
-	note_panel.visible = step == 5
+	intro_panel.visible = step == 0 and not Game.at_menu
+	note_panel.visible = step == 5 and not Game.at_menu
+	menu_panel.visible = Game.at_menu
+	if not playing:
+		deeds_panel.visible = false
+		buildings_panel.visible = false
+	var playing: bool = not Game.at_menu
 	var inside: bool = Game._is_building(Game.scene_id)
-	deeds_button.visible = Game.scene_id == "hall"
+	deeds_button.visible = playing and Game.scene_id == "hall"
 	back_button.visible = false
-	rail_button.visible = Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 40
+	rail_button.visible = playing and Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 40
 	if rail_button.visible:
 		var level: int = int(Game.save.get("arena_rail", 0))
 		rail_button.text = "Raise rail  %d" % Game.rail_cost(level)
 	garden_button.visible = false
-	spa_panel.visible = Game.scene_id == "spa"
-	place_panel.visible = inside and Game.scene_id != "spa"
-	train_panel.visible = Game.scene_id == "train"
-	arena_panel.visible = Game.scene_id == "arena" and not Game.battle_running()
-	retreat_button.visible = Game.scene_id == "arena" and Game.battle_running()
+	spa_panel.visible = playing and Game.scene_id == "spa"
+	place_panel.visible = playing and inside and Game.scene_id != "spa"
+	train_panel.visible = playing and Game.scene_id == "train"
+	arena_panel.visible = playing and Game.scene_id == "arena" and not Game.battle_running()
+	retreat_button.visible = playing and Game.scene_id == "arena" and Game.battle_running()
 	if deeds_panel.visible:
 		_fill_deeds()
 	if buildings_panel.visible:
