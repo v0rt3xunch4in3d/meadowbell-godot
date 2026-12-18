@@ -57,6 +57,10 @@ var res_stone: Label
 var res_gems: Label
 var res_known: Label
 var deeds_button: Button
+var hall_level: Label
+var hall_up: Button
+var worker_panel: Panel
+var worker_list: VBoxContainer
 var menu_panel: Panel
 
 func _ready() -> void:
@@ -435,6 +439,11 @@ func _build_ui() -> void:
 	hint_label.size = Vector2(900, 64)
 	toast_label = _label(Vector2(16, 600), 700, 24)
 	deeds_button = _button("Deeds", Vector2(40, 640), Vector2(180, 52), _toggle_deeds)
+	hall_level = _label(Vector2(1040, 66), 90, 18)
+	hall_up = _button("Up", Vector2(1130, 62), Vector2(130, 36), func() -> void: Game.buy_building(0))
+	hall_up.add_theme_font_size_override("font_size", 16)
+	worker_panel = _panel(Vector2(150, 150), Vector2(960, 470))
+	worker_list = _list_in(worker_panel, "Hall workers")
 	_button("Buildings", Vector2(1060, 648), Vector2(190, 56), _toggle_buildings)
 	deeds_panel = _panel(Vector2(40, 90), Vector2(820, 540))
 	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
@@ -682,12 +691,12 @@ func _fill_buildings() -> void:
 		var line := HBoxContainer.new()
 		row.add_child(line)
 		var label := Label.new()
-		label.text = "%s  %d/5\n%s" % [building["name"], level, building["blurb"]]
+		label.text = "%s  %d/%d\n%s" % [building["name"], level, Game._building_cap(i), building["blurb"]]
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.custom_minimum_size = Vector2(560, 72)
 		label.add_theme_font_size_override("font_size", 18)
 		line.add_child(label)
-		if level < 5:
+		if level < Game._building_cap(i):
 			var button := Button.new()
 			button.text = "Buy %d" % Game.building_cost_of(i)
 			button.custom_minimum_size = Vector2(140, 56)
@@ -791,6 +800,60 @@ func _building_index(id: String) -> int:
 		if str(buildings[i]["id"]) == id:
 			return i
 	return -1
+
+func _fill_workers() -> void:
+	_clear(worker_list)
+	var slots := HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 8)
+	worker_list.add_child(slots)
+	var open: int = Game.hall_slot_count()
+	for i in range(10):
+		var seat := Button.new()
+		seat.custom_minimum_size = Vector2(76, 64)
+		seat.add_theme_font_size_override("font_size", 14)
+		if i >= open:
+			seat.text = "Lv %d" % (i * 20)
+			seat.disabled = true
+		else:
+			var pet_id: int = Game.hall_worker(i)
+			if pet_id >= 0 and pet_id < Game.creatures.size():
+				seat.text = str(Game.creatures[pet_id]["name"]).substr(0, 10)
+			else:
+				seat.text = "Empty"
+			seat.pressed.connect(Game.use_slot.bind(i))
+		slots.add_child(seat)
+	var note := Label.new()
+	note.text = "Open desks %d / 10. The next one opens every 20 hall levels. Choose a pet, then an empty desk." % open
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(880, 48)
+	worker_list.add_child(note)
+	var found := 0
+	var awakened: Array = Game.save["awakened"]
+	for i in range(awakened.size()):
+		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
+			continue
+		if Game._worker_slot(i) >= 0:
+			continue
+		var creature: Dictionary = Game.creatures[i]
+		var line := HBoxContainer.new()
+		var label := Label.new()
+		label.text = str(creature["name"])
+		label.custom_minimum_size = Vector2(620, 40)
+		line.add_child(label)
+		var pick := Button.new()
+		pick.text = "Chosen" if Game.hall_pick == i else "Choose"
+		pick.custom_minimum_size = Vector2(140, 40)
+		pick.pressed.connect(Game.pick_worker.bind(i))
+		line.add_child(pick)
+		worker_list.add_child(line)
+		found += 1
+		if found >= 40:
+			break
+	if found == 0:
+		var empty := Label.new()
+		empty.text = "No awakened pets are waiting. Care for one in the spa first."
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		worker_list.add_child(empty)
 
 func _fill_train() -> void:
 	_clear(train_list)
@@ -907,6 +970,15 @@ func _refresh_now() -> void:
 		buildings_panel.visible = false
 	var inside: bool = Game._is_building(Game.scene_id)
 	deeds_button.visible = playing and Game.scene_id == "hall"
+	var in_hall: bool = playing and Game.scene_id == "hall"
+	hall_level.visible = in_hall
+	hall_up.visible = in_hall and int(Game.save["buildings"][0]) < Game._building_cap(0)
+	if in_hall:
+		var hall_lv: int = int(Game.save["buildings"][0])
+		hall_level.text = "Lv %d" % hall_lv
+		if hall_up.visible:
+			hall_up.text = "Up %d" % Game.building_cost_of(0)
+	worker_panel.visible = in_hall and Game.workers_open
 	back_button.visible = false
 	rail_button.visible = playing and Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 40
 	if rail_button.visible:
@@ -914,7 +986,7 @@ func _refresh_now() -> void:
 		rail_button.text = "Raise rail  %d" % Game.rail_cost(level)
 	garden_button.visible = false
 	spa_panel.visible = playing and Game.scene_id == "spa"
-	place_panel.visible = playing and inside and Game.scene_id != "spa"
+	place_panel.visible = playing and inside and Game.scene_id != "spa" and Game.scene_id != "hall"
 	train_panel.visible = playing and Game.scene_id == "train"
 	arena_panel.visible = playing and Game.scene_id == "arena" and not Game.battle_running()
 	retreat_button.visible = playing and Game.scene_id == "arena" and Game.battle_running()
@@ -926,6 +998,8 @@ func _refresh_now() -> void:
 		_fill_spa()
 	if place_panel.visible:
 		_fill_place()
+	if worker_panel.visible:
+		_fill_workers()
 	if train_panel.visible:
 		_fill_train()
 	if arena_panel.visible:

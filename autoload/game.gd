@@ -26,6 +26,8 @@ var train_id := -1
 var train_frac := 0.0
 var pending_mode := ""
 var outing_acc := 0.0
+var workers_open := false
+var hall_pick := -1
 
 func _ready() -> void:
 	rng.randomize()
@@ -104,12 +106,19 @@ func click_world(pos: Vector2) -> void:
 	elif scene_id == "train":
 		if Rect2(150, 250, 280, 260).has_point(pos):
 			tell("Choose a pet from the list. They will hit the dummy.")
+	elif scene_id == "hall":
+		if paper_rect().has_point(pos):
+			workers_open = not workers_open
+			changed.emit()
 
 func go(next: String) -> void:
 	var lock := region_lock(next)
 	if lock != "":
 		tell(lock)
 		return
+	if scene_id == "hall" and next != "hall":
+		workers_open = false
+		hall_pick = -1
 	if scene_id == "train" and next != "train":
 		train_id = -1
 		train_frac = 0.0
@@ -170,7 +179,7 @@ func buy_building(index: int) -> void:
 		return
 	var levels: Array = save["buildings"]
 	var level := int(levels[index])
-	if level >= 5:
+	if level >= _building_cap(index):
 		return
 	var block := _raise_block(index, level)
 	if block != "":
@@ -249,6 +258,7 @@ func tend(pet_id: int) -> void:
 func open_menu() -> void:
 	write_save()
 	at_menu = true
+	workers_open = false
 	changed.emit()
 
 func close_menu() -> void:
@@ -364,6 +374,7 @@ func _fresh_save() -> Dictionary:
 		"grow_cut": 0,
 		"crops": _blank_plots(),
 		"battle": _empty_battle(),
+		"hall_workers": _empty_workers(),
 	}
 
 func _heal_save() -> void:
@@ -378,6 +389,8 @@ func _heal_save() -> void:
 		save["buildings"].append(0)
 	if int(save["buildings"][0]) < 1:
 		save["buildings"][0] = 1
+	if not save.has("hall_workers") or typeof(save["hall_workers"]) != TYPE_ARRAY or save["hall_workers"].size() != 10:
+		save["hall_workers"] = _empty_workers()
 	for key in ["achievements", "deed_claimed"]:
 		if not save.has(key):
 			save[key] = []
@@ -541,7 +554,7 @@ func _apply_catch(id: int) -> void:
 		save["discovered"] = int(save["discovered"]) + 1
 		tell("New: %s" % creature["name"])
 	else:
-		var paid := int(data["treats"][int(creature["rarity"])])
+		var paid := int(data["treats"][int(creature["rarity"])]) + hall_bonus()
 		save["treats"] = int(save["treats"]) + paid
 		tell("+%d treats" % paid)
 	var rarity := int(creature["rarity"])
@@ -673,21 +686,97 @@ func _care_seconds(rarity: int, spa: int) -> int:
 	var cut: float = 0.0 if spa <= 1 else minf(0.45, float(spa - 1) * 0.1)
 	return maxi(8, int(round(float(base) * (1.0 - cut))))
 
+func _building_cap(index: int) -> int:
+	if index == 0:
+		return 180
+	return 5
+
 func _building_cost(index: int, level: int) -> int:
 	var building: Dictionary = data["buildings"][index]
+	if str(building["id"]) == "hall":
+		return maxi(6, int(round(10.0 * pow(1.16, float(level)))))
 	var base := 8
-	if building["id"] == "hall":
-		base = 6
-	elif building["id"] == "chamber":
+	if building["id"] == "chamber":
 		base = 40
 	return int(round(float(base) * pow(2.15, float(level))))
 
 func _raise_block(index: int, level: int) -> String:
-	if level >= 5:
+	if level >= _building_cap(index):
 		return "Already as high as it goes."
 	if index != 0 and int(save["buildings"][0]) < level + 1:
 		return "Build the Town Hall first." if level == 0 else "Needs Town Hall %d." % (level + 1)
 	return ""
+
+func paper_rect() -> Rect2:
+	return Rect2(545, 300, 190, 120)
+
+func hall_slot_count() -> int:
+	var level: int = int(save["buildings"][0])
+	return mini(10, 1 + int(level / 20))
+
+func hall_worker(slot: int) -> int:
+	if slot < 0 or slot >= 10:
+		return -1
+	return int(save["hall_workers"][slot])
+
+func pick_worker(pet_id: int) -> void:
+	if pet_id < 0 or pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
+		return
+	if _worker_slot(pet_id) >= 0:
+		tell("That pet is already at a desk.")
+		return
+	hall_pick = pet_id
+	changed.emit()
+
+func use_slot(slot: int) -> void:
+	if slot < 0 or slot >= hall_slot_count():
+		tell("That desk opens at Town Hall %d." % (slot * 20))
+		return
+	var crew: Array = save["hall_workers"]
+	if int(crew[slot]) >= 0:
+		crew[slot] = -1
+		tell("They leave the desk.")
+		changed.emit()
+		write_save()
+		return
+	if hall_pick < 0:
+		tell("Choose an awakened pet below first.")
+		return
+	if _worker_slot(hall_pick) >= 0:
+		hall_pick = -1
+		tell("That pet is already working.")
+		return
+	crew[slot] = hall_pick
+	hall_pick = -1
+	tell("%s takes the desk." % str(creatures[int(crew[slot])]["name"]))
+	changed.emit()
+	write_save()
+
+func hall_bonus() -> int:
+	if not save.has("hall_workers") or typeof(save["hall_workers"]) != TYPE_ARRAY:
+		return 0
+	var extra := 0
+	var crew: Array = save["hall_workers"]
+	var open: int = hall_slot_count()
+	for i in range(mini(open, crew.size())):
+		var pet_id: int = int(crew[i])
+		if pet_id < 0 or pet_id >= creatures.size():
+			continue
+		extra += 1 + int(creatures[pet_id]["rarity"])
+	return extra
+
+func _worker_slot(pet_id: int) -> int:
+	var crew: Array = save["hall_workers"]
+	for i in range(hall_slot_count()):
+		if int(crew[i]) == pet_id:
+			return i
+	return -1
+
+func _empty_workers() -> Array:
+	var out: Array = []
+	out.resize(10)
+	out.fill(-1)
+	return out
 
 func _note_tutorial() -> void:
 	if int(save["tutorial_step"]) == 3 and int(save["buildings"][0]) > 0 and int(save["buildings"][4]) > 0:
