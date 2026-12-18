@@ -75,8 +75,19 @@ var settings_sfx: Label
 var settings_full: Button
 var character_name: LineEdit
 var character_gear: Label
+var pet_box: VBoxContainer
+var keeper_view: TextureRect
+var bag_open := false
 var menu_page := "root"
 var bush_tex: Array = []
+var cat_tex: Array = []
+var icon_heart: Texture2D
+var icon_swords: Texture2D
+var icon_shield: Texture2D
+var icon_boots: Texture2D
+var icon_bag: Texture2D
+var tex_boy: Texture2D
+var tex_girl: Texture2D
 
 func _ready() -> void:
 	tex_arena_low = _opt_tex("res://art/regions/arena_wood_low.jpg")
@@ -103,6 +114,20 @@ func _ready() -> void:
 		_opt_tex("res://art/bushes/silver.png"),
 		_opt_tex("res://art/bushes/gold.png"),
 	]
+	cat_tex = [
+		_opt_tex("res://art/pets/cream.png"),
+		_opt_tex("res://art/pets/spotted.png"),
+		_opt_tex("res://art/pets/sleepy.png"),
+		_opt_tex("res://art/pets/space.png"),
+		_opt_tex("res://art/pets/fancy.png"),
+	]
+	icon_heart = _opt_tex("res://art/icons/heart.png")
+	icon_swords = _opt_tex("res://art/icons/swords.png")
+	icon_shield = _opt_tex("res://art/icons/shield.png")
+	icon_boots = _opt_tex("res://art/icons/boots.png")
+	icon_bag = _opt_tex("res://art/icons/bag.png")
+	tex_boy = _opt_tex("res://art/keepers/boy.png")
+	tex_girl = _opt_tex("res://art/keepers/girl.png")
 	_build_ui()
 	Game.changed.connect(_refresh)
 	_refresh()
@@ -189,7 +214,7 @@ func _draw_field() -> void:
 		if not animal["alive"]:
 			continue
 		var pos := Vector2(float(animal["x"]), float(animal["y"]))
-		_draw_creature(pos, int(animal["color"]), 2.0)
+		_draw_creature(pos, int(animal["color"]), 2.0, int(animal["id"]))
 		if int(animal["need"]) > 1:
 			draw_string(ThemeDB.fallback_font, pos + Vector2(-16, -36), "%d" % (int(animal["need"]) - int(animal["clicks"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
 
@@ -470,7 +495,13 @@ func _draw_spa() -> void:
 func _map_label(pos: Vector2, text: String) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("d7c7a1"))
 
-func _draw_creature(pos: Vector2, color_index: int, scale: float) -> void:
+func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1) -> void:
+	if pet_id >= 0 and cat_tex.size() > 0:
+		var tex: Texture2D = cat_tex[pet_id % cat_tex.size()] as Texture2D
+		if tex != null:
+			var size := 56.0 * scale / 2.0
+			draw_texture_rect(tex, Rect2(pos.x - size, pos.y - size, size * 2.0, size * 2.0), false)
+			return
 	var color := Game.color_of(color_index)
 	draw_rect(Rect2(pos + Vector2(-8, -6) * scale, Vector2(16, 12) * scale), color)
 	draw_rect(Rect2(pos + Vector2(-8, -10) * scale, Vector2(4, 4) * scale), color)
@@ -569,6 +600,13 @@ func _build_menu() -> void:
 		_sync_menu()
 	)
 	menu_panel.add_child(settings_button)
+	var quit_button := Button.new()
+	quit_button.text = "Close game"
+	quit_button.position = Vector2(40, 440)
+	quit_button.size = Vector2(520, 56)
+	quit_button.add_theme_font_size_override("font_size", 26)
+	quit_button.pressed.connect(_close_game)
+	menu_panel.add_child(quit_button)
 	_build_settings()
 	_build_character()
 
@@ -679,6 +717,22 @@ func _build_character() -> void:
 	character_gear.add_theme_font_size_override("font_size", 18)
 	character_gear.add_theme_color_override("font_color", Color("f4efe2"))
 	character_panel.add_child(character_gear)
+	keeper_view = TextureRect.new()
+	keeper_view.position = Vector2(470, 140)
+	keeper_view.size = Vector2(90, 150)
+	keeper_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	keeper_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	character_panel.add_child(keeper_view)
+	var swap := Button.new()
+	swap.text = "Swap keeper"
+	swap.position = Vector2(430, 300)
+	swap.size = Vector2(140, 36)
+	swap.pressed.connect(_swap_keeper)
+	character_panel.add_child(swap)
+	pet_box = VBoxContainer.new()
+	pet_box.position = Vector2(40, 300)
+	pet_box.size = Vector2(380, 110)
+	character_panel.add_child(pet_box)
 	var back := Button.new()
 	back.text = "Back"
 	back.position = Vector2(40, 420)
@@ -691,7 +745,9 @@ func _build_character() -> void:
 	character_panel.add_child(back)
 
 func _sync_menu() -> void:
-	if not Game.at_menu:
+	if Game.at_menu:
+		bag_open = false
+	elif not Game.at_menu:
 		menu_page = "root"
 	var open := Game.at_menu
 	if menu_panel:
@@ -699,8 +755,8 @@ func _sync_menu() -> void:
 	if settings_panel:
 		settings_panel.visible = open and menu_page == "settings"
 	if character_panel:
-		character_panel.visible = open and menu_page == "character"
-	if not open:
+		character_panel.visible = (open and menu_page == "character") or (not open and bag_open)
+	if not open and not bag_open:
 		return
 	if settings_master:
 		settings_master.text = "%d%%" % int(round(float(Game.settings.get_value("audio", "master", 1.0)) * 100.0))
@@ -709,7 +765,7 @@ func _sync_menu() -> void:
 	if settings_full:
 		var on := bool(Game.settings.get_value("display", "fullscreen", true))
 		settings_full.text = "Fullscreen on" if on else "Fullscreen off"
-	if character_name and menu_page == "character" and not character_name.has_focus():
+	if character_name and character_panel.visible and not character_name.has_focus():
 		character_name.text = str(Game.settings.get_value("character", "name", "Keeper"))
 	if character_gear and typeof(Game.save.get("gear")) == TYPE_DICTIONARY:
 		var gear: Dictionary = Game.save["gear"]
@@ -722,6 +778,73 @@ func _sync_menu() -> void:
 			_gear_text(gear, "clothes"),
 		]
 		character_gear.text += "\n" + Game.perk_line()
+		if typeof(Game.save.get("bag")) == TYPE_ARRAY and Game.save["bag"].size() > 0:
+			var packed: PackedStringArray = PackedStringArray()
+			for item in Game.save["bag"]:
+				packed.append(str(item))
+			character_gear.text += "\nBag: " + ", ".join(packed)
+		else:
+			character_gear.text += "\nBag: empty"
+	_fill_pets()
+	_show_keeper()
+
+func _show_keeper() -> void:
+	if keeper_view == null:
+		return
+	var which := str(Game.settings.get_value("character", "sprite", "boy"))
+	keeper_view.texture = tex_girl if which == "girl" else tex_boy
+
+func _swap_keeper() -> void:
+	var which := str(Game.settings.get_value("character", "sprite", "boy"))
+	Game.set_setting("character", "sprite", "boy" if which == "girl" else "girl")
+	_show_keeper()
+
+func _fill_pets() -> void:
+	if pet_box == null:
+		return
+	_clear(pet_box)
+	var rows: Array = Game.active_pet_rows()
+	if rows.is_empty():
+		var none := Label.new()
+		none.text = "No pet is working or fighting."
+		none.add_theme_font_size_override("font_size", 16)
+		none.add_theme_color_override("font_color", Color("f4efe2"))
+		pet_box.add_child(none)
+		return
+	for item in rows:
+		var row: Dictionary = item
+		var line := HBoxContainer.new()
+		var name := Label.new()
+		name.text = "%s %d/%d" % [str(row["name"]).substr(0, 12), int(row["lv"]), int(row["cap"])]
+		name.custom_minimum_size = Vector2(150, 28)
+		name.add_theme_font_size_override("font_size", 14)
+		name.add_theme_color_override("font_color", Color("f4efe2"))
+		line.add_child(name)
+		var hp_text := "%d/%d" % [int(row["hp"]), int(row["max"])] if bool(row["combat"]) else str(int(row["max"]))
+		_stat_bit(line, icon_heart, hp_text)
+		_stat_bit(line, icon_swords, str(int(row["atk"])))
+		_stat_bit(line, icon_shield, str(int(row["def"])))
+		_stat_bit(line, icon_boots, str(int(row["spd"])))
+		pet_box.add_child(line)
+
+func _stat_bit(line: HBoxContainer, icon: Texture2D, value: String) -> void:
+	if icon != null:
+		var pic := TextureRect.new()
+		pic.texture = icon
+		pic.custom_minimum_size = Vector2(22, 22)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		line.add_child(pic)
+	var label := Label.new()
+	label.text = value
+	label.custom_minimum_size = Vector2(42, 22)
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_color_override("font_color", Color("f4efe2"))
+	line.add_child(label)
+
+func _close_game() -> void:
+	Game.write_save()
+	get_tree().quit()
 
 func _gear_text(gear: Dictionary, key: String) -> String:
 	var item := str(gear.get(key, ""))
@@ -750,7 +873,17 @@ func _build_resource_bar() -> void:
 	res_stone = _chip(bar, Vector2(570, 10), Color("b7b7b7"))
 	res_gems = _chip(bar, Vector2(700, 10), Color("d7f4ff"))
 	res_known = _chip(bar, Vector2(860, 10), Color("f4efe2"))
-	res_known.size = Vector2(280, 30)
+	res_known.size = Vector2(220, 30)
+	var bag_button := Button.new()
+	bag_button.position = Vector2(1100, 6)
+	bag_button.size = Vector2(60, 36)
+	if icon_bag != null:
+		bag_button.icon = icon_bag
+		bag_button.expand_icon = true
+	else:
+		bag_button.text = "Bag"
+	bag_button.pressed.connect(_toggle_bag)
+	bar.add_child(bag_button)
 	var close_button := Button.new()
 	close_button.text = "X"
 	close_button.position = Vector2(1168, 6)
@@ -759,6 +892,14 @@ func _build_resource_bar() -> void:
 	close_button.pressed.connect(Game.open_menu)
 	bar.add_child(close_button)
 	treats_label = res_treats
+
+func _toggle_bag() -> void:
+	if Game.at_menu:
+		menu_page = "character"
+		_sync_menu()
+		return
+	bag_open = not bag_open
+	_sync_menu()
 
 func _build_chat() -> void:
 	chat_panel = Panel.new()
@@ -1050,10 +1191,10 @@ func _fill_place() -> void:
 	place_body.add_child(blurb)
 	var level: int = int(Game.save["buildings"][index])
 	var level_label := Label.new()
-	level_label.text = "Level %d / 5" % level
+	level_label.text = "Level %d / %d" % [level, Game._building_cap(index)]
 	level_label.add_theme_font_size_override("font_size", 24)
 	place_body.add_child(level_label)
-	if level < 5:
+	if level < Game._building_cap(index):
 		var button := Button.new()
 		button.text = "Build" if level == 0 else "Upgrade  %d treats" % Game.building_cost_of(index)
 		if level == 0:
@@ -1061,6 +1202,12 @@ func _fill_place() -> void:
 		button.custom_minimum_size = Vector2(320, 56)
 		button.pressed.connect(Game.buy_building.bind(index))
 		place_body.add_child(button)
+	if Game.scene_id == "shop" and level > 0:
+		var scoop := Button.new()
+		scoop.text = "Buy treat scoop  3 treats"
+		scoop.custom_minimum_size = Vector2(360, 52)
+		scoop.pressed.connect(Game.buy_scoop)
+		place_body.add_child(scoop)
 	if Game.scene_id == "hall":
 		var header := Label.new()
 		header.text = "Awakened pets staying here"

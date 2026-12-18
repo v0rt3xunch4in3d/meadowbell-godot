@@ -209,6 +209,7 @@ func buy_building(index: int) -> void:
 		return
 	save["treats"] = int(save["treats"]) - cost
 	levels[index] = level + 1
+	_grant_workers(index, 2)
 	var building: Dictionary = buildings[index]
 	var built: String = "%s is built." % building["name"]
 	var raised: String = "%s is raised." % building["name"]
@@ -477,6 +478,8 @@ func _fresh_save() -> Dictionary:
 		"field_paid": Time.get_unix_time_from_system(),
 		"tier_cap": 3,
 		"gear": _blank_gear(),
+		"bag": [],
+		"crews": {},
 	}
 
 func _heal_save() -> void:
@@ -959,6 +962,7 @@ func buy_field(key: String) -> void:
 	save["treats"] = int(save["treats"]) - cost
 	var up: Dictionary = save["field_up"]
 	up[key] = rank + 1
+	_grant_workers(5, 1)
 	tell("%s is raised." % _field_name(key))
 	changed.emit()
 	write_save()
@@ -1098,6 +1102,10 @@ func _heal_field() -> void:
 		for key in empty_gear.keys():
 			if not gear.has(key):
 				gear[key] = ""
+	if typeof(save.get("bag")) != TYPE_ARRAY:
+		save["bag"] = []
+	if typeof(save.get("crews")) != TYPE_DICTIONARY:
+		save["crews"] = {}
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
@@ -1329,6 +1337,7 @@ func _tick_train(delta: float) -> void:
 		return
 	train_frac -= float(whole)
 	save["treats"] = int(save["treats"]) + whole
+	_grant_xp(train_id, whole)
 	changed.emit()
 
 func _train_rate(id: int) -> float:
@@ -1363,16 +1372,19 @@ func _pay_outing(prepared: bool) -> void:
 			tell("A little stone. Relics are deeper than the first cut.")
 		else:
 			tell("Barely a chip of stone. Train a pet, then the seam pays a little more.")
+		_grant_group(_travel_pets(), 2)
 		return
 	if scene_id == "forest":
 		save["wood"] = int(save.get("wood", 0)) + (2 if prepared else 1)
 		tell("A few sticks." if prepared else "One thin branch. Training makes the forest a little kinder.")
+		_grant_group(_travel_pets(), 2)
 		return
 	if prepared and rng.randf() < 0.5:
 		save["stardust"] = int(save.get("stardust", 0)) + 1
 		tell("A mote of stardust. The stair is only whispering.")
 	else:
 		tell("The stair is quiet. It pays almost nothing until a pet has trained.")
+	_grant_group(_travel_pets(), 3)
 
 func grow_seconds() -> int:
 	var cut: int = int(save.get("grow_cut", 0))
@@ -1409,6 +1421,7 @@ func tend_plot(index: int) -> void:
 		plot["seed"] = ""
 		plot["ready"] = 0
 		save["treats"] = int(save["treats"]) + 4
+		_grant_group(_free_awakened(2), 3)
 		tell("The tomato is picked. +4 treats.")
 	else:
 		tell("The tomato is still growing.")
@@ -1585,17 +1598,145 @@ func _finish_battle(won: bool) -> void:
 		tell("The party is beaten back.")
 	write_save()
 
+func level_cap_for(id: int) -> int:
+	var rarity := 0
+	if id >= 0 and id < creatures.size():
+		rarity = int(creatures[id]["rarity"])
+	if rarity >= 9:
+		return 100
+	return mini(100, 10 + rarity * 10)
+
+func xp_need(level: int) -> int:
+	return maxi(1, level) * 5
+
 func _grant_xp(id: int, amount: int) -> void:
+	if id < 0 or id >= creatures.size() or amount <= 0:
+		return
 	var block: Dictionary = _ensure_stats(id)
 	if not block.has("lv"):
 		block["lv"] = 1
 	if not block.has("xp"):
 		block["xp"] = 0
+	var cap: int = level_cap_for(id)
+	if int(block["lv"]) >= cap:
+		block["xp"] = 0
+		return
 	block["xp"] = int(block["xp"]) + amount
-	var need: int = int(block["lv"]) * 2
-	if int(block["xp"]) >= need:
-		block["xp"] = int(block["xp"]) - need
+	var raised := false
+	while int(block["xp"]) >= xp_need(int(block["lv"])) and int(block["lv"]) < cap:
+		block["xp"] = int(block["xp"]) - xp_need(int(block["lv"]))
 		block["lv"] = int(block["lv"]) + 1
+		raised = true
+	if int(block["lv"]) >= cap:
+		block["xp"] = 0
+	if raised:
+		tell("%s reached level %d." % [str(creatures[id]["name"]), int(block["lv"])])
+
+func _grant_group(ids: Array, amount: int) -> void:
+	for id in ids:
+		_grant_xp(int(id), amount)
+
+func _grant_workers(index: int, amount: int) -> void:
+	var ids: Array = []
+	if index == 0:
+		for slot in range(hall_slot_count()):
+			var pet: int = hall_worker(slot)
+			if pet >= 0:
+				ids.append(pet)
+	else:
+		var crews: Variant = save.get("crews", {})
+		if typeof(crews) == TYPE_DICTIONARY:
+			var row: Variant = (crews as Dictionary).get(str(index), [])
+			if typeof(row) == TYPE_ARRAY:
+				for pet in row:
+					if int(pet) >= 0:
+						ids.append(int(pet))
+	_grant_group(ids, amount)
+
+func _free_awakened(limit: int) -> Array:
+	var out: Array = []
+	var awakened: Array = save["awakened"]
+	for i in range(awakened.size()):
+		if int(awakened[i]) <= 0:
+			continue
+		if _worker_slot(i) >= 0:
+			continue
+		out.append(i)
+		if out.size() >= limit:
+			break
+	return out
+
+func _travel_pets() -> Array:
+	var battle: Dictionary = save["battle"] if typeof(save.get("battle")) == TYPE_DICTIONARY else {}
+	var picked: Variant = battle.get("picked", [])
+	var out: Array = []
+	if typeof(picked) == TYPE_ARRAY:
+		for id in picked:
+			var pet: int = int(id)
+			if pet >= 0 and pet < creatures.size():
+				out.append(pet)
+			if out.size() >= 6:
+				return out
+	if out.is_empty():
+		return _free_awakened(3)
+	return out
+
+func buy_scoop() -> void:
+	if int(save["buildings"][2]) < 1:
+		tell("Build the Shop first.")
+		return
+	if int(save["treats"]) < 3:
+		tell("A treat scoop costs 3 treats.")
+		return
+	save["treats"] = int(save["treats"]) - 3
+	var bag: Array = save["bag"]
+	bag.append("Treat scoop")
+	_grant_workers(2, 2)
+	tell("Treat scoop packed. Shop cats learn a little when they are on duty.")
+	changed.emit()
+	write_save()
+
+func active_pet_rows() -> Array:
+	var rows: Array = []
+	if battle_running():
+		var battle: Dictionary = save["battle"]
+		var party: Array = battle["party"] if typeof(battle.get("party")) == TYPE_ARRAY else []
+		var hp: Array = battle["pet_hp"] if typeof(battle.get("pet_hp")) == TYPE_ARRAY else []
+		var mx: Array = battle["pet_max"] if typeof(battle.get("pet_max")) == TYPE_ARRAY else []
+		for i in range(party.size()):
+			var pet: int = int(party[i])
+			if pet < 0 or pet >= creatures.size():
+				continue
+			var stats: Dictionary = _battle_stats(pet)
+			var current: int = int(hp[i]) if i < hp.size() else int(stats["hp"])
+			var maximum: int = int(mx[i]) if i < mx.size() else int(stats["hp"])
+			rows.append(_pet_row(pet, stats, current, maximum, true))
+		return rows
+	var seen: Array = []
+	if train_id >= 0:
+		seen.append(train_id)
+	for slot in range(hall_slot_count()):
+		var worker: int = hall_worker(slot)
+		if worker >= 0 and not seen.has(worker):
+			seen.append(worker)
+	for i in range(mini(4, seen.size())):
+		var pet_id: int = int(seen[i])
+		var stats: Dictionary = _battle_stats(pet_id)
+		rows.append(_pet_row(pet_id, stats, int(stats["hp"]), int(stats["hp"]), false))
+	return rows
+
+func _pet_row(pet: int, stats: Dictionary, current: int, maximum: int, combat: bool) -> Dictionary:
+	return {
+		"name": str(creatures[pet]["name"]),
+		"lv": pet_level(pet),
+		"cap": level_cap_for(pet),
+		"hp": current,
+		"max": maximum,
+		"atk": int(stats["atk"]),
+		"def": int(stats["def"]),
+		"spd": int(stats["spd"]),
+		"combat": combat,
+	}
 
 func _battle_stats(id: int) -> Dictionary:
 	var rarity := 0
