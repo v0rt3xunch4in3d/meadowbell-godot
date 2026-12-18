@@ -70,30 +70,27 @@ func _process(delta: float) -> void:
 func click_world(pos: Vector2) -> void:
 	if int(save["tutorial_step"]) == 0:
 		return
-	if scene_id == "field":
-		if int(save["tutorial_step"]) >= 4 and pos.y > 8.0 and pos.y < 72.0 and absf(pos.x - WORLD_W * 0.5) < 180.0:
-			go("farm")
+	for gate in exits_for(scene_id):
+		var row: Dictionary = gate
+		var area: Rect2 = row["rect"]
+		if area.has_point(pos):
+			go(str(row["id"]))
 			return
+	if scene_id == "field":
 		var hit: int = _animal_at(pos)
 		if hit >= 0:
 			_tap_animal(hit)
 			return
 	elif scene_id == "farm":
-		for gate in farm_gates():
-			var row: Dictionary = gate
-			var area: Rect2 = row["rect"]
-			if area.has_point(pos):
-				go(str(row["id"]))
-				return
 		var building: int = _building_at(pos)
 		if building >= 0:
 			go(str(data["buildings"][building]["id"]))
 	elif scene_id == "portal":
-		if pos.distance_to(Vector2(346, 340)) < 120.0:
+		if pos.distance_to(Vector2(280, 320)) < 120.0:
 			tell("The portal is quiet. It will take a charge later.")
-		elif pos.distance_to(Vector2(640, 330)) < 110.0:
+		elif pos.distance_to(Vector2(640, 320)) < 140.0:
 			go("chamber")
-		elif pos.distance_to(Vector2(934, 330)) < 110.0:
+		elif pos.distance_to(Vector2(1000, 320)) < 120.0:
 			tell("This pad is waiting for a later mechanic.")
 	elif scene_id == "garden":
 		var plots: Array = save["crops"]
@@ -124,12 +121,23 @@ func go(next: String) -> void:
 	write_save()
 
 func region_lock(id: String) -> String:
-	if id == "field":
+	if place_open(id):
 		return ""
-	var step := int(save["tutorial_step"])
-	if step < 4:
+	if int(save.get("tutorial_step", 0)) < 4:
 		return "Finish the opening on the field first."
-	return ""
+	if id == "garden":
+		return "Awaken a pet to open the garden path."
+	if id == "train" or id == "arena":
+		return "Awaken two pets to open training and the arena."
+	if id == "portal" or id == "chamber":
+		return "Awaken three pets to open the portal."
+	if id == "mine":
+		return "Train a pet before the mine path opens."
+	if id == "forest":
+		return "Train a little longer before the forest path opens."
+	if id == "stair":
+		return "The stair opens after a pet evolves."
+	return "That path is not open."
 
 func claim(deed_id: String) -> void:
 	var earned: Array = save["achievements"]
@@ -327,6 +335,7 @@ func _fresh_save() -> Dictionary:
 		"wood": 0,
 		"stone": 0,
 		"stardust": 0,
+		"gems": 0,
 		"times": _zeros(1000),
 		"care": _zeros(1000),
 		"awakened": _zeros(1000),
@@ -364,6 +373,8 @@ func _heal_save() -> void:
 		save["treats"] = 1
 	if not save.has("stardust"):
 		save["stardust"] = 0
+	if not save.has("gems"):
+		save["gems"] = 0
 	if not save.has("discovered"):
 		save["discovered"] = 0
 	if not save.has("total_catches"):
@@ -692,29 +703,156 @@ func _tuft_pos(index: int) -> Vector2:
 
 func building_rect(index: int) -> Rect2:
 	var rects: Array[Rect2] = [
-		Rect2(448, 214, 156, 108),
-		Rect2(688, 214, 156, 108),
-		Rect2(448, 392, 156, 108),
-		Rect2(196, 500, 132, 96),
-		Rect2(688, 392, 156, 108),
-		Rect2(980, 168, 132, 96),
-		Rect2(980, 500, 132, 96),
+		Rect2(530, 300, 220, 150),
+		Rect2(330, 115, 160, 96),
+		Rect2(790, 110, 160, 96),
+		Rect2(300, 520, 160, 96),
+		Rect2(760, 500, 160, 96),
+		Rect2(980, 300, 150, 96),
 	]
 	if index < 0 or index >= rects.size():
 		return Rect2()
 	return rects[index]
 
-func farm_gates() -> Array:
-	return [
-		{"id": "mine", "rect": Rect2(8, 4, 190, 76), "label": "Mine"},
-		{"id": "stair", "rect": Rect2(545, 0, 190, 72), "label": "Stairway"},
-		{"id": "forest", "rect": Rect2(1082, 4, 190, 76), "label": "Forest"},
-		{"id": "arena", "rect": Rect2(0, 248, 148, 86), "label": "Arena"},
-		{"id": "portal", "rect": Rect2(1132, 248, 148, 86), "label": "Portal"},
-		{"id": "train", "rect": Rect2(0, 632, 200, 84), "label": "Training"},
-		{"id": "field", "rect": Rect2(545, 646, 190, 74), "label": "Field"},
-		{"id": "garden", "rect": Rect2(1080, 632, 200, 84), "label": "Garden"},
-	]
+func place_open(id: String) -> bool:
+	if id == "field":
+		return true
+	if int(save.get("tutorial_step", 0)) < 4:
+		return false
+	if id == "chamber":
+		return _awakened_count() >= 3
+	if id == "farm" or _is_building(id):
+		return true
+	if id == "garden":
+		return _awakened_count() >= 1
+	if id == "train" or id == "arena":
+		return _awakened_count() >= 2
+	if id == "portal":
+		return _awakened_count() >= 3
+	if id == "mine":
+		return float(save.get("train_seconds", 0.0)) >= 20.0 or _best_level() >= 2
+	if id == "forest":
+		return float(save.get("train_seconds", 0.0)) >= 45.0 or _best_level() >= 3
+	if id == "stair":
+		return int(save.get("evolved", 0)) > 0
+	return false
+
+func _best_level() -> int:
+	var best := 1
+	if typeof(save.get("pet_stats")) != TYPE_DICTIONARY:
+		return best
+	var stats: Dictionary = save["pet_stats"]
+	for key in stats.keys():
+		var block: Variant = stats[key]
+		if typeof(block) == TYPE_DICTIONARY and (block as Dictionary).has("lv"):
+			best = maxi(best, int((block as Dictionary)["lv"]))
+	return best
+
+func exits_for(id: String) -> Array:
+	var open: Array = []
+	for item in _exit_list(id):
+		var row: Dictionary = item
+		if place_open(str(row["id"])):
+			open.append(row)
+	return open
+
+func _exit_list(id: String) -> Array:
+	var south := Rect2(540, 640, 200, 72)
+	var north := Rect2(540, 58, 200, 70)
+	var west := Rect2(0, 300, 130, 80)
+	var east := Rect2(1150, 300, 130, 80)
+	if id == "farm":
+		return [
+			{"id": "mine", "rect": Rect2(8, 58, 180, 70), "label": "Mine"},
+			{"id": "stair", "rect": Rect2(545, 58, 190, 70), "label": "Stairway"},
+			{"id": "forest", "rect": Rect2(1082, 58, 180, 70), "label": "Forest"},
+			{"id": "arena", "rect": Rect2(0, 300, 130, 80), "label": "Arena"},
+			{"id": "portal", "rect": Rect2(1150, 300, 130, 80), "label": "Portal"},
+			{"id": "train", "rect": Rect2(0, 640, 190, 72), "label": "Training"},
+			{"id": "field", "rect": Rect2(540, 640, 200, 72), "label": "Field"},
+			{"id": "garden", "rect": Rect2(1080, 640, 190, 72), "label": "Garden"},
+		]
+	if id == "field":
+		return [
+			{"id": "farm", "rect": north, "label": "Farm"},
+			{"id": "train", "rect": west, "label": "Training"},
+			{"id": "garden", "rect": east, "label": "Garden"},
+		]
+	if id == "train":
+		return [
+			{"id": "arena", "rect": north, "label": "Arena"},
+			{"id": "field", "rect": east, "label": "Field"},
+		]
+	if id == "arena":
+		return [
+			{"id": "mine", "rect": north, "label": "Mine"},
+			{"id": "farm", "rect": east, "label": "Farm"},
+			{"id": "train", "rect": south, "label": "Training"},
+		]
+	if id == "mine":
+		return [
+			{"id": "stair", "rect": east, "label": "Stairway"},
+			{"id": "arena", "rect": south, "label": "Arena"},
+		]
+	if id == "stair":
+		return [
+			{"id": "mine", "rect": west, "label": "Mine"},
+			{"id": "forest", "rect": east, "label": "Forest"},
+			{"id": "farm", "rect": south, "label": "Farm"},
+		]
+	if id == "forest":
+		return [
+			{"id": "stair", "rect": west, "label": "Stairway"},
+			{"id": "portal", "rect": south, "label": "Portal"},
+		]
+	if id == "portal":
+		return [
+			{"id": "forest", "rect": north, "label": "Forest"},
+			{"id": "farm", "rect": west, "label": "Farm"},
+			{"id": "garden", "rect": south, "label": "Garden"},
+		]
+	if id == "garden":
+		return [
+			{"id": "portal", "rect": north, "label": "Portal"},
+			{"id": "field", "rect": west, "label": "Field"},
+		]
+	if id == "chamber":
+		return [{"id": "portal", "rect": south, "label": "Portal"}]
+	if _is_building(id):
+		return [{"id": "farm", "rect": south, "label": "Farm"}]
+	return []
+
+func rail_material(level: int) -> String:
+	if level <= 0:
+		return "bare"
+	if level <= 10:
+		return "wood"
+	if level <= 20:
+		return "stone"
+	if level <= 30:
+		return "copper"
+	return "steel"
+
+func rail_art_key(level: int) -> String:
+	if level <= 0:
+		return "base"
+	if level <= 3:
+		return "wood_low"
+	if level <= 7:
+		return "wood_mid"
+	if level <= 10:
+		return "wood_high"
+	if level <= 20:
+		return "stone"
+	if level <= 30:
+		return "copper"
+	return "steel"
+
+func rail_cost(level: int) -> int:
+	return 6 + (level + 1) * 5
+
+func rail_durability(level: int) -> int:
+	return level * 3
 
 func trainable_ids() -> Array:
 	var ids: Array = []
@@ -1033,7 +1171,7 @@ func _battle_stats(id: int) -> Dictionary:
 	return {
 		"hp": 12 + rarity * 6 + (lv - 1) * 8,
 		"atk": 3 + rarity * 2 + (lv - 1) * 3,
-		"def": 1 + rarity + (lv - 1),
+		"def": 1 + rarity + (lv - 1) + int(save.get("arena_rail", 0)) / 8,
 		"lv": lv,
 	}
 
@@ -1101,18 +1239,17 @@ func _sync_ambience() -> void:
 
 func upgrade_arena() -> void:
 	var level: int = int(save.get("arena_rail", 0))
-	if level >= 3:
-		tell("The rail will not go any higher.")
+	if level >= 40:
+		tell("Steel is as far as the rail goes for now.")
 		return
-	var costs: Array[int] = [8, 20, 45]
-	var cost: int = costs[level]
+	var cost: int = rail_cost(level)
 	if int(save["treats"]) < cost:
 		tell("Raising the rail needs %d treats." % cost)
 		return
 	save["treats"] = int(save["treats"]) - cost
 	save["arena_rail"] = level + 1
-	var made: Array[String] = ["a taller wooden rail", "a stone rail", "an iron rail"]
-	tell("The arena now has %s." % made[level])
+	var next: int = level + 1
+	tell("%s rail %d. Durability %d." % [rail_material(next), next, rail_durability(next)])
 	changed.emit()
 	write_save()
 

@@ -33,6 +33,30 @@ var tex_arena: Texture2D = preload("res://art/regions/arena.jpg")
 var tex_portal: Texture2D = preload("res://art/regions/portal.jpg")
 var tex_train: Texture2D = preload("res://art/regions/train.jpg")
 var tex_garden: Texture2D = preload("res://art/regions/garden.jpg")
+var tex_arena_low: Texture2D = preload("res://art/regions/arena_wood_low.jpg")
+var tex_arena_mid: Texture2D = preload("res://art/regions/arena_wood_mid.jpg")
+var tex_arena_high: Texture2D = preload("res://art/regions/arena_wood_high.jpg")
+var tex_arena_stone: Texture2D = preload("res://art/regions/arena_stone.jpg")
+var tex_arena_copper: Texture2D = preload("res://art/regions/arena_copper.jpg")
+var tex_arena_steel: Texture2D = preload("res://art/regions/arena_steel.jpg")
+var tex_hall: Texture2D = preload("res://art/interiors/hall.jpg")
+var tex_smith: Texture2D = preload("res://art/interiors/smith.jpg")
+var tex_shop: Texture2D = preload("res://art/interiors/shop.jpg")
+var tex_spa_room: Texture2D = preload("res://art/interiors/spa.jpg")
+var tex_altar: Texture2D = preload("res://art/interiors/altar.jpg")
+var tex_field0: Texture2D = preload("res://art/interiors/field0.jpg")
+var tex_field1: Texture2D = preload("res://art/interiors/field1.jpg")
+var tex_field2: Texture2D = preload("res://art/interiors/field2.jpg")
+var tex_field3: Texture2D = preload("res://art/interiors/field3.jpg")
+var tex_field4: Texture2D = preload("res://art/interiors/field4.jpg")
+var tex_field5: Texture2D = preload("res://art/interiors/field5.jpg")
+var res_treats: Label
+var res_gold: Label
+var res_wood: Label
+var res_stone: Label
+var res_gems: Label
+var res_known: Label
+var deeds_button: Button
 
 func _ready() -> void:
 	_build_ui()
@@ -58,18 +82,10 @@ func _draw() -> void:
 	elif scene == "farm":
 		_draw_farm()
 	elif scene == "spa":
+		_paint(tex_spa_room)
 		_draw_spa()
-	elif scene == "mine":
-		_paint(tex_mine)
-		_draw_outing("Mine", "Shallow stone. No relics yet.")
-	elif scene == "stair":
-		_paint(tex_stair)
-		_draw_outing("Stair", "Almost no stardust until a pet has trained.")
-	elif scene == "forest":
-		_paint(tex_forest)
-		_draw_outing("Forest", "Thin branches. No relics yet.")
 	elif scene == "arena":
-		_paint(tex_arena)
+		_paint(_arena_tex())
 		_draw_rail()
 		if Game.battle_running():
 			_draw_battle()
@@ -82,8 +98,31 @@ func _draw() -> void:
 	elif scene == "garden":
 		_paint(tex_garden)
 		_draw_plots()
+	elif scene == "tomorrow":
+		_paint(_tomorrow_tex())
+		_draw_bugs(int(Game.save["buildings"][5]))
+	elif scene == "hall":
+		_paint(tex_hall)
+	elif scene == "smith":
+		_paint(tex_smith)
+	elif scene == "shop":
+		_paint(tex_shop)
+	elif scene == "altar":
+		_paint(tex_altar)
+	elif scene == "mine":
+		_paint(tex_mine)
+		_draw_outing("Mine", "Shallow stone. No relics yet.")
+	elif scene == "stair":
+		_paint(tex_stair)
+		_draw_outing("Stair", "Almost no stardust until a pet has trained.")
+	elif scene == "forest":
+		_paint(tex_forest)
+		_draw_outing("Forest", "Thin branches. No relics yet.")
+	elif scene == "chamber":
+		_paint(tex_altar)
 	else:
 		draw_rect(Rect2(0, 0, 1280, 720), Color("241e14"))
+	_draw_exits()
 
 func _paint(tex: Texture2D) -> void:
 	draw_texture_rect(tex, Rect2(0, 0, 1280, 720), false)
@@ -91,9 +130,6 @@ func _paint(tex: Texture2D) -> void:
 func _draw_field() -> void:
 	_paint(tex_field)
 	_draw_rustle()
-	if int(Game.save.get("tutorial_step", 0)) >= 4:
-		draw_rect(Rect2(500, 16, 280, 48), Color(0.2, 0.16, 0.1, 0.82))
-		draw_string(ThemeDB.fallback_font, Vector2(560, 48), "To the farm", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
 	for animal in Game.alive:
 		if not animal["alive"]:
 			continue
@@ -119,14 +155,11 @@ func _draw_rustle() -> void:
 func _draw_farm() -> void:
 	_paint(tex_farm)
 	_draw_sway()
-	for gate in Game.farm_gates():
-		var row: Dictionary = gate
-		var area: Rect2 = row["rect"]
-		draw_string(ThemeDB.fallback_font, area.position + Vector2(10, 28), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.15, 0.1, 0.06, 0.85))
-		draw_string(ThemeDB.fallback_font, area.position + Vector2(8, 26), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 	var buildings: Array = Game.data["buildings"]
 	for i in range(buildings.size()):
 		var rect: Rect2 = Game.building_rect(i)
+		if rect.size.x < 1.0:
+			continue
 		var built: bool = int(Game.save["buildings"][i]) > 0
 		_draw_pixel_building(i, rect, built)
 		var building: Dictionary = buildings[i]
@@ -241,24 +274,82 @@ func _draw_rail() -> void:
 	var level: int = int(Game.save.get("arena_rail", 0))
 	if level <= 0:
 		return
-	var color := Color("8a6238")
-	var thick: float = 6.0
+	var mat := Game.rail_material(level)
+	var color := Color("8a5a32")
+	if mat == "stone":
+		color = Color("9aa0a4")
+	elif mat == "copper":
+		color = Color("c47a45")
+	elif mat == "steel":
+		color = Color("d5dbe0")
+	var within: int = (level - 1) % 10
+	var thick: float = 10.0 + float(within) * 2.0
+	var inset: float = 210.0 - float(within) * 8.0
+	draw_rect(Rect2(inset, 150.0, 1280.0 - inset * 2.0, thick), color)
+	draw_rect(Rect2(inset, 560.0, 1280.0 - inset * 2.0, thick), color)
+	draw_rect(Rect2(inset, 150.0, thick, 410.0), color)
+	draw_rect(Rect2(1280.0 - inset - thick, 150.0, thick, 410.0), color)
+	draw_string(ThemeDB.fallback_font, Vector2(430, 130), "%s rail %d/40    durability %d" % [mat, level, Game.rail_durability(level)], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+
+func _arena_tex() -> Texture2D:
+	var key := Game.rail_art_key(int(Game.save.get("arena_rail", 0)))
+	if key == "wood_low":
+		return tex_arena_low
+	if key == "wood_mid":
+		return tex_arena_mid
+	if key == "wood_high":
+		return tex_arena_high
+	if key == "stone":
+		return tex_arena_stone
+	if key == "copper":
+		return tex_arena_copper
+	if key == "steel":
+		return tex_arena_steel
+	return tex_arena
+
+func _tomorrow_tex() -> Texture2D:
+	var level: int = mini(5, int(Game.save["buildings"][5]))
+	if level <= 0:
+		return tex_field0
+	if level == 1:
+		return tex_field1
 	if level == 2:
-		color = Color("9aa3a8")
-		thick = 8.0
-	elif level >= 3:
-		color = Color("5d646c")
-		thick = 10.0
-	var lift: float = 18.0 * float(level)
-	draw_rect(Rect2(250, 250 - lift, 780, thick), color)
-	draw_rect(Rect2(250, 470, 780, thick), color)
-	draw_rect(Rect2(250, 250 - lift, thick, 220 + lift), color)
-	draw_rect(Rect2(1030 - thick, 250 - lift, thick, 220 + lift), color)
+		return tex_field2
+	if level == 3:
+		return tex_field3
+	if level == 4:
+		return tex_field4
+	return tex_field5
+
+func _draw_bugs(level: int) -> void:
+	var count: int = 8 + level * 6
+	var tick: int = int(Time.get_ticks_msec() / 140)
+	for i in range(count):
+		var x := 70.0 + float((i * 97) % 1140)
+		var y := 90.0 + float((i * 61) % 560)
+		var flicker: int = (tick + i * 5) % 18
+		var col := Color(1, 1, 1, 0.85)
+		var rainbow: int = 2 + level
+		if flicker < rainbow:
+			if flicker % 3 == 0:
+				col = Color(1.0, 0.45, 0.6, 0.95)
+			elif flicker % 3 == 1:
+				col = Color(0.45, 1.0, 0.7, 0.95)
+			else:
+				col = Color(0.5, 0.75, 1.0, 0.95)
+		draw_circle(Vector2(x, y), 3.0, col)
+
+func _draw_exits() -> void:
+	for gate in Game.exits_for(Game.scene_id):
+		var row: Dictionary = gate
+		var area: Rect2 = row["rect"]
+		draw_string(ThemeDB.fallback_font, area.position + Vector2(9, 29), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.1, 0.08, 0.05, 0.9))
+		draw_string(ThemeDB.fallback_font, area.position + Vector2(8, 28), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("f4efe2"))
 
 func _draw_portal_tags() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(280, 250), "Portal", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-	draw_string(ThemeDB.fallback_font, Vector2(560, 250), "Evolve", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-	draw_string(ThemeDB.fallback_font, Vector2(860, 250), "Later", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(210, 230), "Portal", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(560, 220), "Chamber", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(940, 230), "Later", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
 func _draw_extra_plots() -> void:
 	if int(Game.save.get("garden_plots", 1)) < 2:
@@ -273,8 +364,7 @@ func _edge_sign(pos: Vector2, text: String) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
 func _draw_spa() -> void:
-	draw_rect(Rect2(0, 0, 1280, 720), Color("243428"))
-	draw_string(ThemeDB.fallback_font, Vector2(760, 70), "Beds", HORIZONTAL_ALIGNMENT_LEFT, -1, 32, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(760, 90), "Beds", HORIZONTAL_ALIGNMENT_LEFT, -1, 32, Color("f4efe2"))
 	for i in range(6):
 		var pet: int = Game.bed_pet(i)
 		var open_bed: bool = i < Game.bed_count()
@@ -309,12 +399,12 @@ func _clock(seconds: int) -> String:
 func _build_ui() -> void:
 	layer = CanvasLayer.new()
 	add_child(layer)
-	treats_label = _label(Vector2(16, 8), 1100, 24)
-	hint_label = _label(Vector2(16, 48), 900, 22)
+	_build_resource_bar()
+	hint_label = _label(Vector2(16, 62), 900, 20)
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.size = Vector2(900, 64)
 	toast_label = _label(Vector2(16, 600), 700, 24)
-	_button("Deeds", Vector2(860, 648), Vector2(180, 56), _toggle_deeds)
+	deeds_button = _button("Deeds", Vector2(40, 640), Vector2(180, 52), _toggle_deeds)
 	_button("Buildings", Vector2(1060, 648), Vector2(190, 56), _toggle_buildings)
 	deeds_panel = _panel(Vector2(40, 90), Vector2(820, 540))
 	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
@@ -322,18 +412,48 @@ func _build_ui() -> void:
 	building_list = _list_in(buildings_panel, "Buildings")
 	intro_panel = _card(Vector2(180, 140), Vector2(920, 400), "The field", "Animals step out of the grass. Catch them, take them to the farm, and care for them in the Health Spa until they feel better. Deeds pay a reward when you claim them. That is how the rest of the land opens.", "Okay", Game.dismiss_intro)
 	note_panel = _card(Vector2(180, 160), Vector2(920, 360), "The meadow is open", "The field and the farm stay open. Click a building to go inside. The garden, training, arena, and portal open from the edges of the farm as you go. The other places are still locked on purpose.", "Explore", Game.finish_opening_note)
-	spa_panel = _panel(Vector2(24, 100), Vector2(700, 520))
+	spa_panel = _panel(Vector2(24, 78), Vector2(520, 540))
 	spa_list = _list_in(spa_panel, "Kittens to treat")
-	place_panel = _panel(Vector2(160, 80), Vector2(960, 520))
+	place_panel = _panel(Vector2(24, 78), Vector2(520, 540))
 	place_body = _list_in(place_panel, "Building")
 	back_button = _button("Back to farm", Vector2(24, 640), Vector2(240, 56), func() -> void: Game.go("farm"))
-	rail_button = _button("Raise rail", Vector2(980, 24), Vector2(260, 56), Game.upgrade_arena)
+	back_button.visible = false
+	rail_button = _button("Raise rail", Vector2(560, 640), Vector2(280, 52), Game.upgrade_arena)
 	garden_button = _button("Plant the other half", Vector2(860, 24), Vector2(380, 56), Game.upgrade_garden)
 	train_panel = _panel(Vector2(740, 80), Vector2(510, 540))
 	train_list = _list_in(train_panel, "Training dummy")
 	arena_panel = _panel(Vector2(24, 90), Vector2(460, 530))
 	arena_list = _list_in(arena_panel, "Arena")
 	retreat_button = _button("Retreat", Vector2(980, 620), Vector2(220, 56), Game.retreat)
+
+func _build_resource_bar() -> void:
+	var bar := Panel.new()
+	bar.position = Vector2(8, 6)
+	bar.size = Vector2(1264, 50)
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("1b2433")
+	style.border_color = Color("e2c48a")
+	style.set_border_width_all(4)
+	bar.add_theme_stylebox_override("panel", style)
+	layer.add_child(bar)
+	res_treats = _chip(bar, Vector2(16, 10), Color("f2a3c7"))
+	res_gold = _chip(bar, Vector2(210, 10), Color("f0d056"))
+	res_wood = _chip(bar, Vector2(390, 10), Color("a56a3a"))
+	res_stone = _chip(bar, Vector2(570, 10), Color("b7b7b7"))
+	res_gems = _chip(bar, Vector2(760, 10), Color("d7f4ff"))
+	res_known = _chip(bar, Vector2(980, 10), Color("f4efe2"))
+	treats_label = res_treats
+
+func _chip(parent: Control, pos: Vector2, color: Color) -> Label:
+	var label := Label.new()
+	label.position = pos
+	label.size = Vector2(200, 30)
+	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+	return label
 
 func _label(pos: Vector2, width: float, font_size: int) -> Label:
 	var label := Label.new()
@@ -697,21 +817,25 @@ func _refresh() -> void:
 
 func _refresh_now() -> void:
 	_refresh_queued = false
-	if Game.save.is_empty() or treats_label == null:
+	if Game.save.is_empty() or res_treats == null:
 		return
-	treats_label.text = "Treats %d    Gold %d    Wood %d    Stone %d" % [int(Game.save["treats"]), int(Game.save.get("gold", 0)), int(Game.save.get("wood", 0)), int(Game.save.get("stone", 0))]
+	res_treats.text = "Treats %d" % int(Game.save["treats"])
+	res_gold.text = "Gold %d" % int(Game.save.get("gold", 0))
+	res_wood.text = "Wood %d" % int(Game.save.get("wood", 0))
+	res_stone.text = "Stone %d" % int(Game.save.get("stone", 0))
+	res_gems.text = "Gems %d" % int(Game.save.get("gems", 0))
+	res_known.text = "Known %d/1000" % int(Game.save.get("discovered", 0))
 	hint_label.text = Game.hint()
 	var step: int = int(Game.save["tutorial_step"])
 	intro_panel.visible = step == 0
 	note_panel.visible = step == 5
 	var inside: bool = Game._is_building(Game.scene_id)
-	var on_map: bool = ["mine", "stair", "forest", "arena", "portal", "train", "garden"].has(Game.scene_id)
-	back_button.visible = inside or on_map
-	rail_button.visible = Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 3
+	deeds_button.visible = Game.scene_id == "hall"
+	back_button.visible = false
+	rail_button.visible = Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 40
 	if rail_button.visible:
 		var level: int = int(Game.save.get("arena_rail", 0))
-		var costs: Array[int] = [8, 20, 45]
-		rail_button.text = "Raise rail  %d" % costs[level]
+		rail_button.text = "Raise rail  %d" % Game.rail_cost(level)
 	garden_button.visible = false
 	spa_panel.visible = Game.scene_id == "spa"
 	place_panel.visible = inside and Game.scene_id != "spa"
