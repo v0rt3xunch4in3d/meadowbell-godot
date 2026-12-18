@@ -3,7 +3,11 @@ extends Node
 
 signal changed
 
-const SAVE_PATH := "user://meadowbell-godot.json"
+const SAVE_PATH := "user://petopia-universe.json"
+const SAVE_TEMP := "user://petopia-universe.json.tmp"
+const SAVE_BAK := "user://petopia-universe.json.bak"
+const OLD_SAVE := "user://meadowbell-godot.json"
+const SETTINGS_PATH := "user://petopia-universe.cfg"
 const WORLD_W := 1280.0
 const WORLD_H := 720.0
 
@@ -29,6 +33,7 @@ var pending_mode := ""
 var outing_acc := 0.0
 var workers_open := false
 var hall_pick := -1
+var settings := ConfigFile.new()
 
 func _ready() -> void:
 	rng.randomize()
@@ -48,6 +53,7 @@ func _ready() -> void:
 	add_child(ambience)
 	_load_or_new()
 	_release_rested()
+	_load_settings()
 	changed.emit()
 
 func _process(delta: float) -> void:
@@ -347,21 +353,98 @@ func tell(text: String) -> void:
 	changed.emit()
 
 func write_save() -> void:
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(save))
+	if save.is_empty():
+		return
+	var file := FileAccess.open(SAVE_TEMP, FileAccess.WRITE)
+	if file == null:
+		push_error("Could not write the save.")
+		return
+	file.store_string(JSON.stringify(save))
+	file.close()
+	var dir := DirAccess.open("user://")
+	if dir == null:
+		push_error("Could not open the save folder.")
+		return
+	if dir.file_exists("petopia-universe.json"):
+		dir.remove("petopia-universe.json.bak")
+		dir.rename("petopia-universe.json", "petopia-universe.json.bak")
+	var err := dir.rename("petopia-universe.json.tmp", "petopia-universe.json")
+	if err != OK:
+		push_error("Could not finish the save.")
+
+func _read_save(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return null
+	return JSON.parse_string(file.get_as_text())
 
 func _load_or_new() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		var parsed = JSON.parse_string(file.get_as_text())
-		if typeof(parsed) == TYPE_DICTIONARY:
-			save = parsed
-			_heal_save()
-			_catch_up_field()
-			return
+	var parsed: Variant = _read_save(SAVE_PATH)
+	var migrated := false
+	if typeof(parsed) != TYPE_DICTIONARY:
+		parsed = _read_save(SAVE_BAK)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		parsed = _read_save(OLD_SAVE)
+		migrated = typeof(parsed) == TYPE_DICTIONARY
+	if typeof(parsed) == TYPE_DICTIONARY:
+		save = parsed
+		_heal_save()
+		_catch_up_field()
+		if migrated:
+			write_save()
+		return
 	save = _fresh_save()
 	write_save()
+
+func _load_settings() -> void:
+	settings = ConfigFile.new()
+	settings.load(SETTINGS_PATH)
+	_setting_default("audio", "master", 1.0)
+	_setting_default("audio", "music", 0.8)
+	_setting_default("audio", "sfx", 0.8)
+	_setting_default("display", "fullscreen", true)
+	_setting_default("character", "name", "Keeper")
+	_setting_default("character", "sprite", "keeper")
+	settings.save(SETTINGS_PATH)
+	_apply_settings()
+
+func _setting_default(section: String, key: String, value: Variant) -> void:
+	if not settings.has_section_key(section, key):
+		settings.set_value(section, key, value)
+
+func set_setting(section: String, key: String, value: Variant) -> void:
+	settings.set_value(section, key, value)
+	settings.save(SETTINGS_PATH)
+	_apply_settings()
+
+func _apply_settings() -> void:
+	var master := float(settings.get_value("audio", "master", 1.0))
+	var music := float(settings.get_value("audio", "music", 0.8))
+	var sfx := float(settings.get_value("audio", "sfx", 0.8))
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		AudioServer.set_bus_mute(bus, master <= 0.001)
+		if master > 0.001:
+			AudioServer.set_bus_volume_db(bus, linear_to_db(master))
+	if ambience != null:
+		ambience.volume_db = -18.0 + linear_to_db(maxf(music, 0.001))
+	if rustle_player != null:
+		rustle_player.volume_db = linear_to_db(maxf(sfx, 0.001))
+	var fullscreen := bool(settings.get_value("display", "fullscreen", true))
+	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	DisplayServer.window_set_mode(mode)
+
+func _blank_gear() -> Dictionary:
+	return {
+		"main_hand": "",
+		"off_hand": "",
+		"necklace": "",
+		"ring_1": "",
+		"ring_2": "",
+		"clothes": "",
+	}
 
 func _fresh_save() -> Dictionary:
 	return {
@@ -392,6 +475,7 @@ func _fresh_save() -> Dictionary:
 		"field_bank": _blank_bank(),
 		"field_seen": Time.get_unix_time_from_system(),
 		"field_paid": Time.get_unix_time_from_system(),
+		"gear": _blank_gear(),
 	}
 
 func _heal_save() -> void:
@@ -982,6 +1066,14 @@ func _heal_field() -> void:
 		save["field_seen"] = now
 	if not save.has("field_paid"):
 		save["field_paid"] = now
+	if typeof(save.get("gear")) != TYPE_DICTIONARY:
+		save["gear"] = _blank_gear()
+	else:
+		var gear: Dictionary = save["gear"]
+		var empty_gear: Dictionary = _blank_gear()
+		for key in empty_gear.keys():
+			if not gear.has(key):
+				gear[key] = ""
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [

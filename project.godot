@@ -1,10 +1,10 @@
-; Meadowbell. Open this folder in Godot 4.3 or newer.
+; Petopia Universe. Open this folder in Godot 4.3 or newer.
 config_version=5
 
 [application]
 
-config/name="Meadowbell"
-config/description="Catch animals, care for them, and open the meadow."
+config/name="Petopia Universe"
+config/description="Catch pets, care for them, and open the universe."
 run/main_scene="res://world/main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon.svg"

@@ -67,6 +67,15 @@ var worker_list: VBoxContainer
 var field_panel: Panel
 var field_list: VBoxContainer
 var menu_panel: Panel
+var settings_panel: Panel
+var character_panel: Panel
+var settings_master: Label
+var settings_music: Label
+var settings_sfx: Label
+var settings_full: Button
+var character_name: LineEdit
+var character_gear: Label
+var menu_page := "root"
 var bush_tex: Array = []
 
 func _ready() -> void:
@@ -515,12 +524,12 @@ func _build_ui() -> void:
 
 func _build_menu() -> void:
 	menu_panel = Panel.new()
-	menu_panel.position = Vector2(340, 150)
-	menu_panel.size = Vector2(600, 380)
+	menu_panel.position = Vector2(340, 80)
+	menu_panel.size = Vector2(600, 520)
 	menu_panel.add_theme_stylebox_override("panel", _box_style(Color("243028")))
 	layer.add_child(menu_panel)
 	var title := Label.new()
-	title.text = "Meadowbell"
+	title.text = "Petopia Universe"
 	title.position = Vector2(40, 28)
 	title.size = Vector2(520, 64)
 	title.add_theme_font_size_override("font_size", 42)
@@ -528,18 +537,196 @@ func _build_menu() -> void:
 	menu_panel.add_child(title)
 	var carry := Button.new()
 	carry.text = "Continue"
-	carry.position = Vector2(40, 140)
+	carry.position = Vector2(40, 120)
 	carry.size = Vector2(520, 64)
 	carry.add_theme_font_size_override("font_size", 26)
 	carry.pressed.connect(Game.close_menu)
 	menu_panel.add_child(carry)
 	var fresh := Button.new()
 	fresh.text = "New game"
-	fresh.position = Vector2(40, 230)
+	fresh.position = Vector2(40, 200)
 	fresh.size = Vector2(520, 64)
 	fresh.add_theme_font_size_override("font_size", 26)
 	fresh.pressed.connect(_new_game)
 	menu_panel.add_child(fresh)
+	var character := Button.new()
+	character.text = "Character"
+	character.position = Vector2(40, 280)
+	character.size = Vector2(520, 64)
+	character.add_theme_font_size_override("font_size", 26)
+	character.pressed.connect(func() -> void:
+		menu_page = "character"
+		_sync_menu()
+	)
+	menu_panel.add_child(character)
+	var settings_button := Button.new()
+	settings_button.text = "Settings"
+	settings_button.position = Vector2(40, 360)
+	settings_button.size = Vector2(520, 64)
+	settings_button.add_theme_font_size_override("font_size", 26)
+	settings_button.pressed.connect(func() -> void:
+		menu_page = "settings"
+		_sync_menu()
+	)
+	menu_panel.add_child(settings_button)
+	_build_settings()
+	_build_character()
+
+func _build_settings() -> void:
+	settings_panel = Panel.new()
+	settings_panel.position = Vector2(340, 80)
+	settings_panel.size = Vector2(600, 520)
+	settings_panel.add_theme_stylebox_override("panel", _box_style(Color("243028")))
+	settings_panel.visible = false
+	layer.add_child(settings_panel)
+	var title := Label.new()
+	title.text = "Settings"
+	title.position = Vector2(40, 24)
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color("f4efe2"))
+	settings_panel.add_child(title)
+	settings_master = _setting_row(settings_panel, "Master", 100, "audio", "master")
+	settings_music = _setting_row(settings_panel, "Music", 180, "audio", "music")
+	settings_sfx = _setting_row(settings_panel, "Effects", 260, "audio", "sfx")
+	settings_full = Button.new()
+	settings_full.position = Vector2(40, 340)
+	settings_full.size = Vector2(520, 52)
+	settings_full.add_theme_font_size_override("font_size", 22)
+	settings_full.pressed.connect(_toggle_fullscreen)
+	settings_panel.add_child(settings_full)
+	var back := Button.new()
+	back.text = "Back"
+	back.position = Vector2(40, 420)
+	back.size = Vector2(520, 52)
+	back.add_theme_font_size_override("font_size", 22)
+	back.pressed.connect(func() -> void:
+		menu_page = "root"
+		_sync_menu()
+	)
+	settings_panel.add_child(back)
+
+func _setting_row(parent: Control, caption: String, y: float, section: String, key: String) -> Label:
+	var name_label := Label.new()
+	name_label.text = caption
+	name_label.position = Vector2(40, y)
+	name_label.size = Vector2(180, 40)
+	name_label.add_theme_font_size_override("font_size", 22)
+	name_label.add_theme_color_override("font_color", Color("f4efe2"))
+	parent.add_child(name_label)
+	var down := Button.new()
+	down.text = "-"
+	down.position = Vector2(230, y)
+	down.size = Vector2(64, 44)
+	down.pressed.connect(_nudge_setting.bind(section, key, -0.1))
+	parent.add_child(down)
+	var value := Label.new()
+	value.position = Vector2(310, y)
+	value.size = Vector2(120, 40)
+	value.add_theme_font_size_override("font_size", 22)
+	value.add_theme_color_override("font_color", Color("f4efe2"))
+	parent.add_child(value)
+	var up := Button.new()
+	up.text = "+"
+	up.position = Vector2(440, y)
+	up.size = Vector2(64, 44)
+	up.pressed.connect(_nudge_setting.bind(section, key, 0.1))
+	parent.add_child(up)
+	return value
+
+func _nudge_setting(section: String, key: String, delta: float) -> void:
+	var current := float(Game.settings.get_value(section, key, 1.0))
+	Game.set_setting(section, key, clampf(current + delta, 0.0, 1.0))
+	_sync_menu()
+
+func _toggle_fullscreen() -> void:
+	var on := bool(Game.settings.get_value("display", "fullscreen", true))
+	Game.set_setting("display", "fullscreen", not on)
+	_sync_menu()
+
+func _build_character() -> void:
+	character_panel = Panel.new()
+	character_panel.position = Vector2(340, 80)
+	character_panel.size = Vector2(600, 520)
+	character_panel.add_theme_stylebox_override("panel", _box_style(Color("243028")))
+	character_panel.visible = false
+	layer.add_child(character_panel)
+	var title := Label.new()
+	title.text = "Character"
+	title.position = Vector2(40, 20)
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color("f4efe2"))
+	character_panel.add_child(title)
+	character_name = LineEdit.new()
+	character_name.position = Vector2(40, 80)
+	character_name.size = Vector2(520, 48)
+	character_name.placeholder_text = "Keeper name"
+	character_name.add_theme_font_size_override("font_size", 22)
+	character_name.text_changed.connect(func(value: String) -> void:
+		Game.set_setting("character", "name", value)
+	)
+	character_panel.add_child(character_name)
+	var sprite := Label.new()
+	sprite.text = "Sprite: keeper. The picture stands here when it is ready."
+	sprite.position = Vector2(40, 144)
+	sprite.size = Vector2(520, 56)
+	sprite.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sprite.add_theme_font_size_override("font_size", 18)
+	sprite.add_theme_color_override("font_color", Color("f4efe2"))
+	character_panel.add_child(sprite)
+	character_gear = Label.new()
+	character_gear.position = Vector2(40, 210)
+	character_gear.size = Vector2(520, 180)
+	character_gear.add_theme_font_size_override("font_size", 18)
+	character_gear.add_theme_color_override("font_color", Color("f4efe2"))
+	character_panel.add_child(character_gear)
+	var back := Button.new()
+	back.text = "Back"
+	back.position = Vector2(40, 420)
+	back.size = Vector2(520, 52)
+	back.add_theme_font_size_override("font_size", 22)
+	back.pressed.connect(func() -> void:
+		menu_page = "root"
+		_sync_menu()
+	)
+	character_panel.add_child(back)
+
+func _sync_menu() -> void:
+	if not Game.at_menu:
+		menu_page = "root"
+	var open := Game.at_menu
+	if menu_panel:
+		menu_panel.visible = open and menu_page == "root"
+	if settings_panel:
+		settings_panel.visible = open and menu_page == "settings"
+	if character_panel:
+		character_panel.visible = open and menu_page == "character"
+	if not open:
+		return
+	if settings_master:
+		settings_master.text = "%d%%" % int(round(float(Game.settings.get_value("audio", "master", 1.0)) * 100.0))
+		settings_music.text = "%d%%" % int(round(float(Game.settings.get_value("audio", "music", 0.8)) * 100.0))
+		settings_sfx.text = "%d%%" % int(round(float(Game.settings.get_value("audio", "sfx", 0.8)) * 100.0))
+	if settings_full:
+		var on := bool(Game.settings.get_value("display", "fullscreen", true))
+		settings_full.text = "Fullscreen on" if on else "Fullscreen off"
+	if character_name and menu_page == "character" and not character_name.has_focus():
+		character_name.text = str(Game.settings.get_value("character", "name", "Keeper"))
+	if character_gear and typeof(Game.save.get("gear")) == TYPE_DICTIONARY:
+		var gear: Dictionary = Game.save["gear"]
+		character_gear.text = "Main hand: %s\nOff hand: %s\nNecklace: %s\nRing: %s\nRing: %s\nClothes: %s" % [
+			_gear_text(gear, "main_hand"),
+			_gear_text(gear, "off_hand"),
+			_gear_text(gear, "necklace"),
+			_gear_text(gear, "ring_1"),
+			_gear_text(gear, "ring_2"),
+			_gear_text(gear, "clothes"),
+		]
+
+func _gear_text(gear: Dictionary, key: String) -> String:
+	var item := str(gear.get(key, ""))
+	if item == "":
+		return "empty"
+	return item
 
 func _new_game() -> void:
 	Game.at_menu = false
@@ -1093,7 +1280,7 @@ func _refresh_now() -> void:
 	res_stone.text = "Stone %d" % int(Game.save.get("stone", 0))
 	res_gems.text = "Gems %d" % int(Game.save.get("gems", 0))
 	res_known.text = "Known %d/1000" % int(Game.save.get("discovered", 0))
-	menu_panel.visible = Game.at_menu
+	_sync_menu()
 	var playing: bool = not Game.at_menu
 	if not playing:
 		deeds_panel.visible = false

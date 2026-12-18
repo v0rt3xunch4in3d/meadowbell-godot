@@ -1,4 +1,4 @@
-Meadowbell for Godot
+Petopia Universe for Godot
 ====================
 
 You do not need to code anything. Do these three things:
