@@ -1,0 +1,4 @@
+Drop 16x16 or 32x32 PNG files in this folder.
+Godot is already set so they stay pixelated (no blur).
+You do not need any art to play. The game draws placeholder animals until a sprite exists.
+A later pass can point each creature at a picture. The rules will not change.

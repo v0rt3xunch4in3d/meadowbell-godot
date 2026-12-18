@@ -1,0 +1,615 @@
+extends Node
+## Rules for the meadow. Screens ask this node to do the work.
+
+signal changed
+
+const SAVE_PATH := "user://meadowbell-godot.json"
+const WORLD_W := 640.0
+const WORLD_H := 360.0
+
+var data: Dictionary = {}
+var creatures: Array = []
+var alive: Array = []
+var save: Dictionary = {}
+var scene_id := "field"
+var spawn_acc := 0.0
+var toast := ""
+var toast_left := 0.0
+var rng := RandomNumberGenerator.new()
+var _save_wait := 0.0
+
+func _ready() -> void:
+	rng.randomize()
+	var file := FileAccess.open("res://data/game_data.json", FileAccess.READ)
+	if file == null:
+		push_error("Missing res://data/game_data.json")
+		return
+	data = JSON.parse_string(file.get_as_text())
+	creatures = data["creatures"]
+	_load_or_new()
+	_release_rested()
+	changed.emit()
+
+func _process(delta: float) -> void:
+	if data.is_empty():
+		return
+	toast_left = max(0.0, toast_left - delta)
+	if scene_id == "field":
+		_move_animals(delta)
+		spawn_acc += delta
+		while spawn_acc >= 1.0:
+			spawn_acc -= 1.0
+			_spawn_tick()
+	_release_rested()
+	_save_wait += delta
+	if _save_wait > 8.0:
+		_save_wait = 0.0
+		write_save()
+
+func click_world(pos: Vector2) -> void:
+	if int(save["tutorial_step"]) == 0:
+		return
+	if scene_id == "field":
+		if int(save["tutorial_step"]) >= 4 and pos.y > 58.0 and pos.y < 96.0 and abs(pos.x - WORLD_W * 0.5) < 80.0:
+			go("farm")
+			return
+		var hit := _animal_at(pos)
+		if hit >= 0:
+			_tap_animal(hit)
+			return
+	elif scene_id == "farm":
+		if pos.y > WORLD_H - 40.0 and abs(pos.x - WORLD_W * 0.5) < 80.0:
+			go("field")
+			return
+		var pen := _pen_at(pos)
+		if pen >= 0:
+			tend(pen)
+
+func go(next: String) -> void:
+	var lock := region_lock(next)
+	if lock != "":
+		tell(lock)
+		return
+	if next == "field":
+		for animal in alive:
+			animal["alive"] = false
+	scene_id = next
+	save["scene"] = next
+	changed.emit()
+	write_save()
+
+func region_lock(id: String) -> String:
+	if id == "field":
+		return ""
+	var step := int(save["tutorial_step"])
+	if step < 4:
+		return "Finish the opening on the field first."
+	if id == "farm":
+		return ""
+	if step < 5:
+		return "Tend the first animal on the farm first."
+	var deeds: Array = save["achievements"]
+	var awake := _awakened_count()
+	if id == "garden":
+		if deeds.size() < 2 or awake < 1:
+			return "Awaken a pet and finish two deeds."
+		return "The garden is not built in this version yet."
+	if id == "train" or id == "arena":
+		if deeds.size() < 3 or awake < 2:
+			return "Awaken two pets and finish three deeds."
+		return "Training and the arena are not built in this version yet."
+	if id == "portal":
+		if deeds.size() < 5 or awake < 3:
+			return "Awaken three pets and finish five deeds."
+		return "The portal is not built in this version yet."
+	if id == "mine":
+		return "The mine opens after a pet reaches level 5. Training comes first."
+	if id == "forest":
+		return "The forest opens after a pet reaches level 8. Training comes first."
+	if id == "stair":
+		return "The stair opens after you evolve a pet."
+	return ""
+
+func claim(deed_id: String) -> void:
+	var earned: Array = save["achievements"]
+	var claimed: Array = save["deed_claimed"]
+	if not earned.has(deed_id) or claimed.has(deed_id):
+		return
+	var deed := _deed(deed_id)
+	if deed.is_empty():
+		return
+	claimed.append(deed_id)
+	save["stardust"] = int(save["stardust"]) + int(deed["dust"])
+	var treats := int(deed["dust"])
+	if treats < 2:
+		treats = 2
+	if deed_id == "first":
+		treats = 20
+	save["treats"] = int(save["treats"]) + treats
+	if int(save["tutorial_step"]) == 2 and deed_id == "first":
+		save["tutorial_step"] = 3
+	tell("%s: +%d treats, +%d stardust." % [deed["name"], treats, int(deed["dust"])])
+	changed.emit()
+	write_save()
+
+func buy_building(index: int) -> void:
+	var buildings: Array = data["buildings"]
+	if index < 0 or index >= buildings.size():
+		return
+	var levels: Array = save["buildings"]
+	var level := int(levels[index])
+	if level >= 5:
+		return
+	var block := _raise_block(index, level)
+	if block != "":
+		tell(block)
+		return
+	var cost := _building_cost(index, level)
+	if int(save["treats"]) < cost:
+		tell("That costs %d treats." % cost)
+		return
+	save["treats"] = int(save["treats"]) - cost
+	levels[index] = level + 1
+	var building: Dictionary = buildings[index]
+	var built := "%s is built." % building["name"]
+	var raised := "%s is raised." % building["name"]
+	tell(built if level == 0 else raised)
+	if not save["achievements"].has("built"):
+		_grant("built")
+	_note_tutorial()
+	changed.emit()
+	write_save()
+
+func tend(pet_id: int) -> void:
+	if int(save["tutorial_step"]) < 5 and scene_id != "farm":
+		tell("Go to the farm and tend them there.")
+		return
+	if pet_id < 0 or pet_id >= 1000:
+		return
+	var times: Array = save["times"]
+	var awakened: Array = save["awakened"]
+	if int(times[pet_id]) <= 0 or int(awakened[pet_id]) > 0:
+		return
+	var rest: Array = save["rest_until"]
+	if float(rest[pet_id]) > Time.get_unix_time_from_system():
+		tell("Still resting.")
+		return
+	var rarity := int(creatures[pet_id]["rarity"])
+	var spa := int(save["buildings"][4])
+	var cost := _care_cost(rarity, spa)
+	if int(save["treats"]) < cost:
+		tell("That tending needs a treat.")
+		return
+	save["treats"] = int(save["treats"]) - cost
+	var care: Array = save["care"]
+	care[pet_id] = int(care[pet_id]) + 1
+	if int(care[pet_id]) >= int(data["care_needs"][rarity]):
+		var opening := int(save["tutorial_step"]) == 4 and _awakened_count() == 0
+		var seconds := 0 if opening else _care_seconds(rarity, spa)
+		if seconds <= 0:
+			_finish_awaken(pet_id)
+			if opening:
+				save["tutorial_step"] = 5
+		else:
+			rest[pet_id] = Time.get_unix_time_from_system() + seconds
+			tell("%s is resting for %ds." % [creatures[pet_id]["name"], seconds])
+	changed.emit()
+	write_save()
+
+func dismiss_intro() -> void:
+	if int(save["tutorial_step"]) == 0:
+		save["tutorial_step"] = 1
+		_ensure_one_animal()
+		changed.emit()
+		write_save()
+
+func finish_opening_note() -> void:
+	if int(save["tutorial_step"]) == 5:
+		save["tutorial_step"] = 6
+		changed.emit()
+		write_save()
+
+func start_over() -> void:
+	save = _fresh_save()
+	alive.clear()
+	scene_id = "field"
+	_ensure_one_animal()
+	# Keep the intro up. The player still presses Okay.
+	save["tutorial_step"] = 0
+	for animal in alive:
+		animal["alive"] = false
+	changed.emit()
+	write_save()
+
+func hint() -> String:
+	var step := int(save["tutorial_step"])
+	if step <= 0:
+		return "A short opening is waiting."
+	if step == 1:
+		return "Click an animal in the grass."
+	if step == 2:
+		return "Open Deeds and claim First bell. It pays 20 treats."
+	if step == 3:
+		return "Open Buildings. Buy the Town Hall and the Health Spa."
+	if step == 4:
+		return "Click the path at the top. On the farm, click your animal."
+	if step == 5:
+		return "The field and farm are open. Read the note, then explore."
+	return "Catch, care, then train. New places open as deeds pile up."
+
+func waiting_ids() -> Array:
+	var ids: Array = []
+	var times: Array = save["times"]
+	var awakened: Array = save["awakened"]
+	for i in range(times.size()):
+		if int(times[i]) > 0 and int(awakened[i]) == 0:
+			ids.append(i)
+			if ids.size() >= 6:
+				break
+	return ids
+
+func deed_rows() -> Array:
+	var rows: Array = []
+	for deed in data["deeds"]:
+		var earned: bool = save["achievements"].has(deed["id"])
+		if bool(deed["hidden"]) and not earned:
+			continue
+		rows.append(deed)
+	return rows
+
+func building_cost_of(index: int) -> int:
+	return _building_cost(index, int(save["buildings"][index]))
+
+func tell(text: String) -> void:
+	toast = text
+	toast_left = 3.2
+	changed.emit()
+
+func write_save() -> void:
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(save))
+
+func _load_or_new() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		var parsed = JSON.parse_string(file.get_as_text())
+		if typeof(parsed) == TYPE_DICTIONARY:
+			save = parsed
+			_heal_save()
+			scene_id = str(save.get("scene", "field"))
+			if scene_id != "field" and scene_id != "farm":
+				scene_id = "field"
+			return
+	save = _fresh_save()
+	write_save()
+
+func _fresh_save() -> Dictionary:
+	return {
+		"treats": 1,
+		"stardust": 0,
+		"times": _zeros(1000),
+		"care": _zeros(1000),
+		"awakened": _zeros(1000),
+		"rest_until": _zeros(1000),
+		"buildings": _zeros(7),
+		"achievements": [],
+		"deed_claimed": [],
+		"tutorial_step": 0,
+		"discovered": 0,
+		"total_catches": 0,
+		"scene": "field",
+	}
+
+func _heal_save() -> void:
+	if not save.has("times") or save["times"].size() != 1000:
+		save["times"] = _zeros(1000)
+	for key in ["care", "awakened", "rest_until"]:
+		if not save.has(key) or save[key].size() != 1000:
+			save[key] = _zeros(1000)
+	if not save.has("buildings"):
+		save["buildings"] = _zeros(7)
+	while save["buildings"].size() < 7:
+		save["buildings"].append(0)
+	for key in ["achievements", "deed_claimed"]:
+		if not save.has(key):
+			save[key] = []
+	if not save.has("tutorial_step"):
+		save["tutorial_step"] = 6 if int(save.get("total_catches", 0)) > 0 else 0
+	if not save.has("treats"):
+		save["treats"] = 1
+	if not save.has("stardust"):
+		save["stardust"] = 0
+	if not save.has("discovered"):
+		save["discovered"] = 0
+	if not save.has("total_catches"):
+		save["total_catches"] = 0
+
+func _zeros(n: int) -> Array:
+	var out: Array = []
+	out.resize(n)
+	out.fill(0)
+	return out
+
+func _spawn_tick() -> void:
+	var cap := 3 if _awakened_count() < 1 else mini(12, 5 + _awakened_count())
+	var count := 0
+	for animal in alive:
+		if animal["alive"]:
+			count += 1
+	if count >= cap:
+		return
+	# Quiet early grass. Five tufts, a small chance each second.
+	var chance := 0.08 if _awakened_count() < 1 else 0.16
+	for i in range(5):
+		if count >= cap:
+			return
+		if rng.randf() > chance:
+			continue
+		var id := _pick_basic()
+		if id < 0:
+			continue
+		_activate(id, _tuft_pos(i))
+		count += 1
+
+func _ensure_one_animal() -> void:
+	for animal in alive:
+		if animal["alive"]:
+			return
+	var id := _pick_basic()
+	if id < 0:
+		id = 0
+	_activate(id, Vector2(WORLD_W * 0.5, 210))
+
+func _activate(id: int, pos: Vector2) -> void:
+	var creature: Dictionary = creatures[id]
+	var rarity := int(creature["rarity"])
+	var speed: float = float(data["speed"][rarity]) * 0.35
+	var angle := rng.randf() * TAU
+	var slot := {}
+	for animal in alive:
+		if not animal["alive"]:
+			slot = animal
+			break
+	if slot.is_empty():
+		slot = {}
+		alive.append(slot)
+	slot["alive"] = true
+	slot["id"] = id
+	slot["x"] = clampf(pos.x, 40.0, WORLD_W - 40.0)
+	slot["y"] = clampf(pos.y, 70.0, 300.0)
+	slot["vx"] = cos(angle) * speed
+	slot["vy"] = sin(angle) * speed
+	slot["clicks"] = 0
+	slot["need"] = int(data["clicks"][rarity]) if rarity > 1 else 1
+	slot["ttl"] = float(data["ttl"][rarity])
+	slot["color"] = int(creature["color"])
+
+func _move_animals(delta: float) -> void:
+	var keep := false
+	for animal in alive:
+		if not animal["alive"]:
+			continue
+		animal["x"] = float(animal["x"]) + float(animal["vx"]) * delta
+		animal["y"] = float(animal["y"]) + float(animal["vy"]) * delta
+		animal["ttl"] = float(animal["ttl"]) - delta
+		if float(animal["x"]) < 36.0 or float(animal["x"]) > WORLD_W - 36.0:
+			animal["vx"] = -float(animal["vx"])
+		if float(animal["y"]) < 64.0 or float(animal["y"]) > 300.0:
+			animal["vy"] = -float(animal["vy"])
+		animal["x"] = clampf(float(animal["x"]), 36.0, WORLD_W - 36.0)
+		animal["y"] = clampf(float(animal["y"]), 64.0, 300.0)
+		if float(animal["ttl"]) <= 0.0:
+			animal["alive"] = false
+			keep = true
+	if keep:
+		changed.emit()
+
+func _tap_animal(index: int) -> void:
+	var animal: Dictionary = alive[index]
+	animal["clicks"] = int(animal["clicks"]) + 1
+	if int(animal["clicks"]) < int(animal["need"]):
+		tell("%d more." % (int(animal["need"]) - int(animal["clicks"])))
+		changed.emit()
+		return
+	var id := int(animal["id"])
+	animal["alive"] = false
+	_apply_catch(id)
+	if int(save["tutorial_step"]) == 1:
+		save["tutorial_step"] = 2
+	changed.emit()
+	write_save()
+
+func _apply_catch(id: int) -> void:
+	var times: Array = save["times"]
+	times[id] = int(times[id]) + 1
+	save["total_catches"] = int(save["total_catches"]) + 1
+	var creature: Dictionary = creatures[id]
+	if int(times[id]) == 1:
+		save["discovered"] = int(save["discovered"]) + 1
+		tell("New: %s" % creature["name"])
+	else:
+		var paid := int(data["treats"][int(creature["rarity"])])
+		save["treats"] = int(save["treats"]) + paid
+		tell("+%d treats" % paid)
+	var rarity := int(creature["rarity"])
+	if int(save["total_catches"]) >= 1:
+		_grant("first")
+	if int(save["discovered"]) >= 10:
+		_grant("u10")
+	if int(save["discovered"]) >= 25:
+		_grant("u25")
+	if int(save["discovered"]) >= 100:
+		_grant("u100")
+	if rarity >= 3:
+		_grant("rare")
+	if rarity >= 4:
+		_grant("epic")
+	if rarity >= 5:
+		_grant("legend")
+	if int(save["total_catches"]) >= 100:
+		_grant("catches100")
+
+func _grant(deed_id: String) -> void:
+	if save["achievements"].has(deed_id):
+		return
+	save["achievements"].append(deed_id)
+	var deed := _deed(deed_id)
+	if deed.is_empty():
+		return
+	tell("Deed: %s. Claim it for a reward." % deed["name"])
+
+func _finish_awaken(id: int) -> void:
+	var awakened: Array = save["awakened"]
+	if int(awakened[id]) > 0:
+		return
+	awakened[id] = 1
+	save["rest_until"][id] = 0
+	_grant("awaken")
+	if _awakened_count() >= 5:
+		_grant("awaken5")
+	tell("%s woke up." % creatures[id]["name"])
+
+func _release_rested() -> void:
+	if save.is_empty():
+		return
+	var now := Time.get_unix_time_from_system()
+	var rest: Array = save["rest_until"]
+	var changed_any := false
+	for i in range(rest.size()):
+		if float(rest[i]) <= 0.0 or float(rest[i]) > now:
+			continue
+		rest[i] = 0
+		if int(save["awakened"][i]) > 0:
+			continue
+		var rarity := int(creatures[i]["rarity"])
+		if int(save["care"][i]) < int(data["care_needs"][rarity]):
+			continue
+		_finish_awaken(i)
+		changed_any = true
+	if changed_any:
+		changed.emit()
+		write_save()
+
+func _pick_basic() -> int:
+	var awake := _awakened_count()
+	var weights := [0.74, 0.18, 0.06, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	var sum := 0.0
+	var usable: Array = []
+	usable.resize(10)
+	usable.fill(0.0)
+	for r in range(10):
+		var slots := _living_slots(r, awake)
+		if weights[r] <= 0.0 or slots <= 0:
+			continue
+		usable[r] = weights[r]
+		sum += weights[r]
+	if sum <= 0.0:
+		return 0
+	var roll := rng.randf() * sum
+	var rarity := 0
+	for r in range(10):
+		roll -= float(usable[r])
+		rarity = r
+		if roll <= 0.0:
+			break
+	var slots := _living_slots(rarity, awake)
+	if slots <= 0:
+		return 0
+	return _rarity_start(rarity) + rng.randi_range(0, slots - 1)
+
+func _living_slots(rarity: int, awakened: int) -> int:
+	if rarity < 0 or rarity > 9:
+		return 0
+	var counts: Array = data["rarity_count"]
+	var gate: Array = data["living_gate"]
+	if awakened < 1:
+		return 8 if rarity == 0 else 0
+	if awakened < int(gate[rarity]):
+		return 0
+	var base := 10 if rarity == 0 else (2 if rarity == 1 else 1)
+	var extra := awakened * 2 if rarity == 0 else int((awakened - int(gate[rarity])) / (2 if rarity <= 2 else 5))
+	return mini(int(counts[rarity]), base + extra)
+
+func _rarity_start(rarity: int) -> int:
+	var counts: Array = data["rarity_count"]
+	var cursor := 0
+	for r in range(rarity):
+		cursor += int(counts[r])
+	return cursor
+
+func _awakened_count() -> int:
+	var n := 0
+	for flag in save["awakened"]:
+		if int(flag) > 0:
+			n += 1
+	return n
+
+func _care_cost(rarity: int, spa: int) -> int:
+	if spa >= 5 and rarity < 3:
+		return 0
+	var base := int(data["care_cost"][rarity])
+	var discount := 0
+	if spa >= 3:
+		discount = mini(2, spa - 2)
+	return max(1, base - discount)
+
+func _care_seconds(rarity: int, spa: int) -> int:
+	var step := clampf(float(rarity) / 10.0, 0.0, 1.0)
+	var base := int(round(10.0 + step * 590.0))
+	var cut := 0.0 if spa <= 1 else min(0.45, float(spa - 1) * 0.1)
+	return max(8, int(round(float(base) * (1.0 - cut))))
+
+func _building_cost(index: int, level: int) -> int:
+	var building: Dictionary = data["buildings"][index]
+	var base := 8
+	if building["id"] == "hall":
+		base = 6
+	elif building["id"] == "chamber":
+		base = 40
+	return int(round(float(base) * pow(2.15, float(level))))
+
+func _raise_block(index: int, level: int) -> String:
+	if level >= 5:
+		return "Already as high as it goes."
+	if index != 0 and int(save["buildings"][0]) < level + 1:
+		return "Build the Town Hall first." if level == 0 else "Needs Town Hall %d." % (level + 1)
+	return ""
+
+func _note_tutorial() -> void:
+	if int(save["tutorial_step"]) == 3 and int(save["buildings"][0]) > 0 and int(save["buildings"][4]) > 0:
+		save["tutorial_step"] = 4
+
+func _deed(deed_id: String) -> Dictionary:
+	for deed in data["deeds"]:
+		if deed["id"] == deed_id:
+			return deed
+	return {}
+
+func _animal_at(pos: Vector2) -> int:
+	for i in range(alive.size() - 1, -1, -1):
+		var animal: Dictionary = alive[i]
+		if not animal["alive"]:
+			continue
+		if pos.distance_to(Vector2(float(animal["x"]), float(animal["y"]))) <= 22.0:
+			return i
+	return -1
+
+func _pen_at(pos: Vector2) -> int:
+	var ids := waiting_ids()
+	for i in range(ids.size()):
+		var spot := _pen_pos(i)
+		if pos.distance_to(spot) <= 28.0:
+			return int(ids[i])
+	return -1
+
+func _tuft_pos(index: int) -> Vector2:
+	var spots := [Vector2(120, 230), Vector2(250, 200), Vector2(390, 240), Vector2(520, 190), Vector2(320, 280)]
+	return spots[index % spots.size()]
+
+func _pen_pos(index: int) -> Vector2:
+	return Vector2(120.0 + float(index % 4) * 130.0, 180.0 + float(index / 4) * 80.0)
+
+func color_of(index: int) -> Color:
+	var hex: String = data["colors"][index]
+	return Color.html(hex)

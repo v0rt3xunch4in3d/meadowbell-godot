@@ -1,0 +1,39 @@
+Meadowbell for Godot
+====================
+
+You do not need to code anything. Do these three things:
+
+1. Download Godot 4 from https://godotengine.org/download
+   Pick the standard Godot 4 version for your computer. You do not need the .NET one.
+
+2. Unzip this project if it arrived as a zip. You should see a file named project.godot.
+
+3. Open Godot. Click Import. Choose the project.godot file. Click Import & Edit.
+   Then press F5, or the play button at the top right.
+
+If Godot asks to upgrade the project, click OK. That is normal.
+
+What you will play
+------------------
+A small pixel-style meadow. A window explains the goal. Click Okay.
+Animals walk out of the grass. Click one to catch it.
+Open Deeds and press Claim on First bell. You get 20 treats.
+Open Buildings and buy the Town Hall, then the Health Spa.
+A path appears at the top. Click it to go to the farm.
+Click your animal and press Tend. The first care is instant.
+After that, care takes time: about 10 seconds for the most common animals and up to 10 minutes for the rarest.
+
+Your progress saves by itself in Godot's user folder. The browser game save is separate.
+
+This first Godot version is the opening of the game: field, deeds, buildings, farm, and care.
+The other regions are named and locked until you earn them. Training, the portal, the mine, the forest, and the stair come in the next passes. The creature list of 1,000 is already in the project.
+
+Pictures
+--------
+The animals are colored placeholders so the game is playable today.
+Put PNG sprites in the art folder when you have them. They will stay sharp.
+
+If play does not start
+----------------------
+Make sure you opened the folder that contains project.godot, not a folder above it.
+You need Godot 4.3 or newer.
