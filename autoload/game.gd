@@ -21,8 +21,10 @@ var rustle: Array = []
 var rustle_player: AudioStreamPlayer
 var ambience: AudioStreamPlayer
 var ambience_key := ""
-var drill_id := -1
-var drill_left := 0.0
+var train_id := -1
+var train_frac := 0.0
+var pending_mode := ""
+var outing_acc := 0.0
 
 func _ready() -> void:
 	rng.randomize()
@@ -56,7 +58,9 @@ func _process(delta: float) -> void:
 			spawn_acc -= 1.0
 			_spawn_tick()
 	_release_rested()
-	_tick_drill(delta)
+	_tick_train(delta)
+	_tick_outing(delta)
+	_tick_battle(delta)
 	_sync_ambience()
 	_save_wait += delta
 	if _save_wait > 8.0:
@@ -91,6 +95,12 @@ func click_world(pos: Vector2) -> void:
 			go("chamber")
 		elif pos.distance_to(Vector2(934, 330)) < 110.0:
 			tell("This pad is waiting for a later mechanic.")
+	elif scene_id == "garden":
+		var plots: Array = save["crops"]
+		for i in range(plots.size()):
+			if plot_rect(i).has_point(pos):
+				tend_plot(i)
+				return
 	elif scene_id == "train":
 		if Rect2(150, 250, 280, 260).has_point(pos):
 			tell("Choose a pet from the list. They will hit the dummy.")
@@ -100,6 +110,9 @@ func go(next: String) -> void:
 	if lock != "":
 		tell(lock)
 		return
+	if scene_id == "train" and next != "train":
+		train_id = -1
+		train_frac = 0.0
 	if scene_id == "field" and next != "field":
 		rustle.clear()
 	if next == "field":
@@ -261,7 +274,7 @@ func hint() -> String:
 		return "On the farm, click the Health Spa. Then click a kitten to put them in a bed."
 	if step == 5:
 		return "The field and farm are open. Read the note, then explore."
-	return "Catch, care, then train. New places open as deeds pile up."
+	return "Catch, care, train on the dummy, then try the garden and the arena."
 
 func waiting_ids() -> Array:
 	var ids: Array = []
@@ -310,6 +323,9 @@ func _load_or_new() -> void:
 func _fresh_save() -> Dictionary:
 	return {
 		"treats": 1,
+		"gold": 1,
+		"wood": 0,
+		"stone": 0,
 		"stardust": 0,
 		"times": _zeros(1000),
 		"care": _zeros(1000),
@@ -323,6 +339,10 @@ func _fresh_save() -> Dictionary:
 		"total_catches": 0,
 		"scene": "field",
 		"beds": [-1, -1, -1, -1, -1, -1],
+		"train_seconds": 0.0,
+		"grow_cut": 0,
+		"crops": _blank_plots(),
+		"battle": _empty_battle(),
 	}
 
 func _heal_save() -> void:
@@ -356,6 +376,34 @@ func _heal_save() -> void:
 		save["garden_plots"] = 1
 	if typeof(save.get("pet_stats")) != TYPE_DICTIONARY:
 		save["pet_stats"] = {}
+	if not save.has("gold"):
+		save["gold"] = 1
+	if not save.has("wood"):
+		save["wood"] = 0
+	if not save.has("stone"):
+		save["stone"] = 0
+	if not save.has("train_seconds"):
+		save["train_seconds"] = 0.0
+	if not save.has("grow_cut"):
+		save["grow_cut"] = 0
+	if not save.has("crops") or typeof(save["crops"]) != TYPE_ARRAY or save["crops"].size() != 4:
+		save["crops"] = _blank_plots()
+	if typeof(save.get("battle")) != TYPE_DICTIONARY:
+		save["battle"] = _empty_battle()
+	else:
+		var battle: Dictionary = save["battle"]
+		if not battle.has("mode"):
+			battle["mode"] = ""
+		if not battle.has("picked") or typeof(battle["picked"]) != TYPE_ARRAY:
+			battle["picked"] = []
+		if not battle.has("party") or typeof(battle["party"]) != TYPE_ARRAY:
+			battle["party"] = []
+		if not battle.has("pet_hp") or typeof(battle["pet_hp"]) != TYPE_ARRAY:
+			battle["pet_hp"] = []
+		if not battle.has("pet_max") or typeof(battle["pet_max"]) != TYPE_ARRAY:
+			battle["pet_max"] = []
+		if not battle.has("acc"):
+			battle["acc"] = 0.0
 	var allowed := ["field", "farm", "hall", "smith", "shop", "altar", "spa", "tomorrow", "chamber", "mine", "stair", "forest", "arena", "portal", "train", "garden"]
 	scene_id = str(save.get("scene", "field"))
 	if not allowed.has(scene_id):
@@ -686,19 +734,332 @@ func pet_attack(id: int) -> int:
 	return int(_ensure_stats(id)["atk"])
 
 func start_drill(pet_id: int) -> void:
+	select_trainer(pet_id)
+
+func select_trainer(pet_id: int) -> void:
 	if scene_id != "train":
 		tell("Take them to the training yard.")
 		return
-	if drill_id >= 0:
-		tell("Someone is already hitting the dummy.")
-		return
-	if pet_id < 0 or pet_id >= creatures.size():
+	if pet_id < 0 or pet_id >= creatures.size() or pet_id >= save["times"].size():
 		return
 	if int(save["times"][pet_id]) <= 0:
 		return
-	drill_id = pet_id
-	drill_left = 3.2
-	tell("%s steps up to the dummy." % str(creatures[pet_id]["name"]))
+	if train_id == pet_id:
+		train_id = -1
+		train_frac = 0.0
+		tell("%s steps off the dummy." % str(creatures[pet_id]["name"]))
+		return
+	train_id = pet_id
+	train_frac = 0.0
+	tell("%s keeps hitting the dummy while you watch." % str(creatures[pet_id]["name"]))
+
+func _tick_train(delta: float) -> void:
+	if scene_id != "train" or train_id < 0 or train_id >= creatures.size():
+		return
+	train_frac += _train_rate(train_id) * delta
+	save["train_seconds"] = float(save.get("train_seconds", 0.0)) + delta
+	var whole: int = int(train_frac)
+	if whole <= 0:
+		return
+	train_frac -= float(whole)
+	save["treats"] = int(save["treats"]) + whole
+	changed.emit()
+
+func _train_rate(id: int) -> float:
+	var rarity := 0
+	if id >= 0 and id < creatures.size():
+		rarity = int(creatures[id]["rarity"])
+	return 0.22 + float(rarity) * 0.1
+
+func _tick_outing(delta: float) -> void:
+	if scene_id != "mine" and scene_id != "forest" and scene_id != "stair":
+		outing_acc = 0.0
+		return
+	outing_acc += delta
+	var prepared: bool = float(save.get("train_seconds", 0.0)) >= 20.0
+	var wait := 8.0
+	if prepared:
+		wait = 5.0
+	if scene_id == "stair":
+		wait = 8.0 if prepared else 12.0
+	if outing_acc < wait:
+		return
+	outing_acc = 0.0
+	_pay_outing(prepared)
+
+func _pay_outing(prepared: bool) -> void:
+	if scene_id == "mine":
+		save["stone"] = int(save.get("stone", 0)) + 1
+		if prepared and rng.randf() < 0.3:
+			save["gold"] = int(save.get("gold", 0)) + 1
+			tell("A chip of stone and a speck of gold. This cut has no relics.")
+		elif prepared:
+			tell("A little stone. Relics are deeper than the first cut.")
+		else:
+			tell("Barely a chip of stone. Train a pet, then the seam pays a little more.")
+		return
+	if scene_id == "forest":
+		save["wood"] = int(save.get("wood", 0)) + (2 if prepared else 1)
+		tell("A few sticks." if prepared else "One thin branch. Training makes the forest a little kinder.")
+		return
+	if prepared and rng.randf() < 0.5:
+		save["stardust"] = int(save.get("stardust", 0)) + 1
+		tell("A mote of stardust. The stair is only whispering.")
+	else:
+		tell("The stair is quiet. It pays almost nothing until a pet has trained.")
+
+func grow_seconds() -> int:
+	var cut: int = int(save.get("grow_cut", 0))
+	var tomorrow := 0
+	if save["buildings"].size() > 5:
+		tomorrow = int(save["buildings"][5]) * 8
+	return maxi(10, 60 - cut - tomorrow)
+
+func add_grow_cut(amount: int) -> void:
+	save["grow_cut"] = int(save.get("grow_cut", 0)) + amount
+
+func plot_rect(index: int) -> Rect2:
+	var col: int = index % 2
+	var row: int = int(index / 2.0)
+	return Rect2(150.0 + float(col) * 240.0, 190.0 + float(row) * 180.0, 210.0, 150.0)
+
+func tend_plot(index: int) -> void:
+	if index < 0 or index >= save["crops"].size():
+		return
+	var plot: Dictionary = save["crops"][index]
+	if typeof(plot) != TYPE_DICTIONARY:
+		return
+	var now: float = Time.get_unix_time_from_system()
+	var seed := str(plot.get("seed", ""))
+	if seed == "":
+		if int(save.get("gold", 0)) < 1:
+			tell("A tomato seed costs 1 gold.")
+			return
+		save["gold"] = int(save["gold"]) - 1
+		plot["seed"] = "tomato"
+		plot["ready"] = now + float(grow_seconds())
+		tell("Tomato planted. It needs %d seconds." % grow_seconds())
+	elif float(plot.get("ready", 0)) <= now:
+		plot["seed"] = ""
+		plot["ready"] = 0
+		save["treats"] = int(save["treats"]) + 4
+		tell("The tomato is picked. +4 treats.")
+	else:
+		tell("The tomato is still growing.")
+		return
+	changed.emit()
+	write_save()
+
+func plot_label(index: int) -> String:
+	if index < 0 or index >= save["crops"].size():
+		return ""
+	if typeof(save["crops"][index]) != TYPE_DICTIONARY:
+		return "Empty\nTomato\n1 gold"
+	var plot: Dictionary = save["crops"][index]
+	if str(plot.get("seed", "")) == "":
+		return "Empty\nTomato\n1 gold"
+	var left: int = int(ceil(float(plot.get("ready", 0)) - Time.get_unix_time_from_system()))
+	if left > 0:
+		return "Tomato\n%d:%02d" % [left / 60, left % 60]
+	return "Tomato\nReady"
+
+func choose_mode(mode: String) -> void:
+	if str(save["battle"].get("mode", "")) != "":
+		tell("Finish the battle that is already going.")
+		return
+	pending_mode = mode
+	tell("Active battle." if mode == "active" else "Passive battle. You can leave the arena while it runs.")
+
+func toggle_pick(pet_id: int) -> void:
+	if str(save["battle"].get("mode", "")) != "":
+		tell("The party is already out.")
+		return
+	var picked: Array = save["battle"]["picked"]
+	if picked.has(pet_id):
+		picked.erase(pet_id)
+	elif picked.size() >= 6:
+		tell("Six pets is the limit.")
+		return
+	else:
+		picked.append(pet_id)
+	changed.emit()
+
+func start_battle(tier: int) -> void:
+	var battle: Dictionary = save["battle"]
+	if str(battle.get("mode", "")) != "":
+		tell("One battle at a time.")
+		return
+	if pending_mode != "active" and pending_mode != "passive":
+		tell("Choose active or passive first.")
+		return
+	var picked: Array = battle["picked"]
+	if picked.is_empty():
+		tell("Choose at least one pet.")
+		return
+	var enemy: Dictionary = _enemy(tier)
+	var hp: Array = []
+	var mx: Array = []
+	var party: Array = []
+	for id in picked:
+		var pet_id: int = int(id)
+		if pet_id < 0 or pet_id >= creatures.size():
+			continue
+		var stats: Dictionary = _battle_stats(pet_id)
+		party.append(pet_id)
+		hp.append(int(stats["hp"]))
+		mx.append(int(stats["hp"]))
+		if party.size() >= 6:
+			break
+	if party.is_empty():
+		tell("Those pets cannot fight.")
+		return
+	battle["mode"] = pending_mode
+	battle["tier"] = tier
+	battle["party"] = party
+	battle["pet_hp"] = hp
+	battle["pet_max"] = mx
+	battle["enemy_hp"] = int(enemy["hp"])
+	battle["enemy_max"] = int(enemy["hp"])
+	battle["acc"] = 0.0
+	tell("%s steps in." % str(enemy["name"]))
+	changed.emit()
+	write_save()
+
+func retreat() -> void:
+	var battle: Dictionary = save["battle"]
+	if str(battle.get("mode", "")) == "":
+		return
+	battle["mode"] = ""
+	battle["party"] = []
+	tell("The party steps back. No reward.")
+	write_save()
+
+func battle_running() -> bool:
+	return str(save["battle"].get("mode", "")) != ""
+
+func pet_level(id: int) -> int:
+	var block: Dictionary = _ensure_stats(id)
+	if not block.has("lv"):
+		block["lv"] = 1
+	return maxi(1, int(block["lv"]))
+
+func _tick_battle(delta: float) -> void:
+	if not battle_running():
+		return
+	var battle: Dictionary = save["battle"]
+	if str(battle["mode"]) == "active" and scene_id != "arena":
+		return
+	battle["acc"] = float(battle.get("acc", 0.0)) + delta
+	var step := 0.75 if str(battle["mode"]) == "active" else 1.5
+	if float(battle["acc"]) < step:
+		return
+	battle["acc"] = 0.0
+	_battle_round()
+
+func _battle_round() -> void:
+	var battle: Dictionary = save["battle"]
+	var party: Array = battle["party"]
+	var hp: Array = battle["pet_hp"]
+	if party.is_empty() or hp.size() != party.size():
+		battle["mode"] = ""
+		return
+	var enemy: Dictionary = _enemy(int(battle.get("tier", 1)))
+	for i in range(party.size()):
+		if int(hp[i]) <= 0:
+			continue
+		var stats: Dictionary = _battle_stats(int(party[i]))
+		var dmg: int = maxi(1, int(stats["atk"]) - int(enemy["def"]) / 2)
+		battle["enemy_hp"] = int(battle["enemy_hp"]) - dmg
+	if int(battle["enemy_hp"]) <= 0:
+		_finish_battle(true)
+		return
+	var target := -1
+	for i in range(party.size()):
+		if int(hp[i]) > 0:
+			target = i
+			break
+	if target < 0:
+		_finish_battle(false)
+		return
+	var guard: Dictionary = _battle_stats(int(party[target]))
+	var hit: int = maxi(1, int(enemy["atk"]) - int(guard["def"]) / 2)
+	hp[target] = int(hp[target]) - hit
+	var any := false
+	for i in range(hp.size()):
+		if int(hp[i]) > 0:
+			any = true
+			break
+	if not any:
+		_finish_battle(false)
+
+func _finish_battle(won: bool) -> void:
+	var battle: Dictionary = save["battle"]
+	var tier: int = int(battle.get("tier", 1))
+	var party: Array = battle["party"]
+	var hp: Array = battle["pet_hp"]
+	battle["mode"] = ""
+	battle["party"] = []
+	battle["enemy_hp"] = 0
+	if won:
+		var pay: int = 4 if tier <= 1 else 12
+		save["treats"] = int(save["treats"]) + pay
+		if tier >= 2:
+			save["gold"] = int(save.get("gold", 0)) + 1
+		for i in range(party.size()):
+			if i < hp.size() and int(hp[i]) > 0:
+				_grant_xp(int(party[i]), 1 if tier <= 1 else 2)
+		tell("Won. +%d treats." % pay)
+	else:
+		tell("The party is beaten back.")
+	write_save()
+
+func _grant_xp(id: int, amount: int) -> void:
+	var block: Dictionary = _ensure_stats(id)
+	if not block.has("lv"):
+		block["lv"] = 1
+	if not block.has("xp"):
+		block["xp"] = 0
+	block["xp"] = int(block["xp"]) + amount
+	var need: int = int(block["lv"]) * 2
+	if int(block["xp"]) >= need:
+		block["xp"] = int(block["xp"]) - need
+		block["lv"] = int(block["lv"]) + 1
+
+func _battle_stats(id: int) -> Dictionary:
+	var rarity := 0
+	if id >= 0 and id < creatures.size():
+		rarity = int(creatures[id]["rarity"])
+	var lv: int = pet_level(id)
+	return {
+		"hp": 12 + rarity * 6 + (lv - 1) * 8,
+		"atk": 3 + rarity * 2 + (lv - 1) * 3,
+		"def": 1 + rarity + (lv - 1),
+		"lv": lv,
+	}
+
+func _enemy(tier: int) -> Dictionary:
+	if tier <= 1:
+		return {"name": "Wooden Dummy", "hp": 28, "atk": 2, "def": 0}
+	return {"name": "Reinforced Dummy", "hp": 110, "atk": 8, "def": 4}
+
+func _blank_plots() -> Array:
+	var out: Array = []
+	for _i in range(4):
+		out.append({"seed": "", "ready": 0})
+	return out
+
+func _empty_battle() -> Dictionary:
+	return {
+		"mode": "",
+		"tier": 0,
+		"party": [],
+		"picked": [],
+		"pet_hp": [],
+		"pet_max": [],
+		"enemy_hp": 0,
+		"enemy_max": 0,
+		"acc": 0.0,
+	}
 
 func _ensure_stats(id: int) -> Dictionary:
 	if typeof(save.get("pet_stats")) != TYPE_DICTIONARY:
@@ -709,25 +1070,13 @@ func _ensure_stats(id: int) -> Dictionary:
 		var rarity := 0
 		if id >= 0 and id < creatures.size():
 			rarity = int(creatures[id]["rarity"])
-		stats[key] = {"hp": 2 + rarity, "atk": 1 + rarity, "def": 1 + rarity, "spd": 1 + rarity}
+		stats[key] = {"hp": 2 + rarity, "atk": 1 + rarity, "def": 1 + rarity, "spd": 1 + rarity, "lv": 1, "xp": 0}
 	var block: Dictionary = stats[key]
 	if not block.has("atk"):
 		block["atk"] = 1
+	if not block.has("lv"):
+		block["lv"] = 1
 	return block
-
-func _tick_drill(delta: float) -> void:
-	if drill_id < 0:
-		return
-	drill_left -= delta
-	if drill_left > 0.0:
-		return
-	if drill_id < creatures.size():
-		var block := _ensure_stats(drill_id)
-		block["atk"] = int(block["atk"]) + 1
-		tell("%s's attack is now %d." % [str(creatures[drill_id]["name"]), int(block["atk"])])
-		write_save()
-	drill_id = -1
-	drill_left = 0.0
 
 func _sync_ambience() -> void:
 	if ambience == null:
