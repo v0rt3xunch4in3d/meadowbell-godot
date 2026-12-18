@@ -772,14 +772,14 @@ func exits_for(id: String) -> Array:
 
 func _exit_list(id: String) -> Array:
 	var south := Rect2(540, 640, 200, 72)
-	var north := Rect2(540, 58, 200, 70)
+	var north := Rect2(490, 140, 300, 58)
 	var west := Rect2(0, 300, 130, 80)
 	var east := Rect2(1150, 300, 130, 80)
 	if id == "farm":
 		return [
-			{"id": "mine", "rect": Rect2(8, 58, 180, 70), "label": "Mine"},
-			{"id": "stair", "rect": Rect2(545, 58, 190, 70), "label": "Stairway"},
-			{"id": "forest", "rect": Rect2(1082, 58, 180, 70), "label": "Forest"},
+			{"id": "mine", "rect": Rect2(8, 140, 180, 58), "label": "Mine"},
+			{"id": "stair", "rect": Rect2(490, 140, 300, 58), "label": "Stairway"},
+			{"id": "forest", "rect": Rect2(1090, 140, 180, 58), "label": "Forest"},
 			{"id": "arena", "rect": Rect2(0, 300, 130, 80), "label": "Arena"},
 			{"id": "portal", "rect": Rect2(1150, 300, 130, 80), "label": "Portal"},
 			{"id": "train", "rect": Rect2(0, 640, 190, 72), "label": "Training"},
@@ -788,7 +788,7 @@ func _exit_list(id: String) -> Array:
 		]
 	if id == "field":
 		return [
-			{"id": "farm", "rect": north, "label": "Farm"},
+			{"id": "farm", "rect": Rect2(470, 140, 340, 58), "label": "To the farm"},
 			{"id": "train", "rect": west, "label": "Training"},
 			{"id": "garden", "rect": east, "label": "Garden"},
 		]
