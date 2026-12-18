@@ -485,22 +485,22 @@ func _edge_sign(pos: Vector2, text: String) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
 func _draw_spa() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(760, 90), "Beds", HORIZONTAL_ALIGNMENT_LEFT, -1, 32, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(620, 78), "Beds", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 	for i in range(6):
 		var pet: int = Game.bed_pet(i)
 		var open_bed: bool = i < Game.bed_count()
 		if pet < 0 and not open_bed:
 			continue
-		var spot := Vector2(860, 120 + i * 90)
-		draw_rect(Rect2(spot + Vector2(-20, 10), Vector2(220, 36)), Color("6a4a32"))
+		var spot := Vector2(700, 108 + i * 58)
+		draw_rect(Rect2(spot + Vector2(0, 8), Vector2(200, 28)), Color("6a4a32"))
 		if pet >= 0 and pet < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet]
-			_draw_creature(spot + Vector2(40, 8), int(creature["color"]), 2.0)
+			_draw_creature(spot + Vector2(28, 18), int(creature["color"]), 1.2, pet)
 			var left: int = Game.seconds_left(pet)
-			draw_string(ThemeDB.fallback_font, spot + Vector2(-10, -28), _clock(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color("f6e27a"))
-			draw_string(ThemeDB.fallback_font, spot + Vector2(80, 4), str(creature["name"]).substr(0, 18), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
+			draw_string(ThemeDB.fallback_font, spot + Vector2(52, 6), _clock(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f6e27a"))
+			draw_string(ThemeDB.fallback_font, spot + Vector2(52, 28), str(creature["name"]).substr(0, 16), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("f4efe2"))
 		else:
-			draw_string(ThemeDB.fallback_font, spot + Vector2(20, 8), "Empty bed", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("c8b89a"))
+			draw_string(ThemeDB.fallback_font, spot + Vector2(16, 28), "Empty bed", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c8b89a"))
 
 func _map_label(pos: Vector2, text: String) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("d7c7a1"))
@@ -541,25 +541,25 @@ func _build_ui() -> void:
 	worker_list = _list_in(worker_panel, "Hall workers")
 	field_panel = _panel(Vector2(16, 78), Vector2(520, 410))
 	field_list = _list_in(field_panel, "Field purchases")
-	deeds_panel = _panel(Vector2(40, 90), Vector2(820, 540))
-	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
+	deeds_panel = _panel(Vector2(40, 70), Vector2(760, 470))
+	buildings_panel = _panel(Vector2(360, 70), Vector2(760, 470))
 	deed_list = _list_in(deeds_panel, "Deeds")
 	building_list = _list_in(buildings_panel, "Buildings")
 	intro_panel = Panel.new()
 	note_panel = Panel.new()
 	intro_panel.visible = false
 	note_panel.visible = false
-	spa_panel = _panel(Vector2(24, 78), Vector2(520, 540))
+	spa_panel = _panel(Vector2(16, 64), Vector2(430, 390))
 	spa_list = _list_in(spa_panel, "Kittens to treat")
-	place_panel = _panel(Vector2(24, 78), Vector2(520, 540))
+	place_panel = _panel(Vector2(16, 64), Vector2(460, 420))
 	place_body = _list_in(place_panel, "Building")
 	back_button = _button("Back to farm", Vector2(24, 640), Vector2(240, 56), func() -> void: Game.go("farm"))
 	back_button.visible = false
 	rail_button = _button("Raise rail", Vector2(980, 460), Vector2(260, 48), Game.upgrade_arena)
 	garden_button = _button("Plant the other half", Vector2(860, 24), Vector2(380, 56), Game.upgrade_garden)
-	train_panel = _panel(Vector2(740, 80), Vector2(510, 540))
+	train_panel = _panel(Vector2(760, 70), Vector2(480, 460))
 	train_list = _list_in(train_panel, "Training dummy")
-	arena_panel = _panel(Vector2(24, 90), Vector2(460, 530))
+	arena_panel = _panel(Vector2(16, 70), Vector2(420, 460))
 	arena_list = _list_in(arena_panel, "Arena")
 	retreat_button = _button("Retreat", Vector2(980, 520), Vector2(220, 48), Game.retreat)
 	_build_menu()
@@ -979,6 +979,11 @@ func _build_chat() -> void:
 	chat_panel = Panel.new()
 	chat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chat_panel.z_index = 20
+	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	chat_panel.offset_left = 0
+	chat_panel.offset_right = 0
+	chat_panel.offset_top = -84
+	chat_panel.offset_bottom = 0
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.09, 0.08, 0.07, 0.64)
 	style.border_color = Color("e2c48a")
@@ -1012,21 +1017,30 @@ func _build_chat() -> void:
 func _pin_chat() -> void:
 	if chat_panel == null:
 		return
-	var size := get_viewport().get_visible_rect().size
-	chat_panel.position = Vector2(0, size.y - 96)
-	chat_panel.size = Vector2(size.x, 96)
-	chat_label.size.x = maxf(200.0, size.x - 460.0)
+	var width := chat_panel.size.x
+	if width < 200.0:
+		width = 1280.0
+	chat_label.size.x = maxf(200.0, width - 420.0)
 	if skip_button:
-		skip_button.position.x = size.x - 400
+		skip_button.position = Vector2(width - 380, 40)
 	if chat_button:
-		chat_button.position.x = size.x - 200
+		chat_button.position = Vector2(width - 190, 40)
 
 func _build_build_buttons() -> void:
 	for i in range(6):
 		var button := Button.new()
-		button.add_theme_font_size_override("font_size", 14)
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.z_index = 8
+		button.z_index = 12
+		button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_color_override("font_color", Color("f4efe2"))
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color(0.1, 0.08, 0.06, 0.94)
+		plate.border_color = Color("e2c48a")
+		plate.set_border_width_all(3)
+		plate.set_content_margin_all(6)
+		button.add_theme_stylebox_override("normal", plate)
+		button.add_theme_stylebox_override("hover", plate)
+		button.add_theme_stylebox_override("pressed", plate)
 		button.visible = false
 		button.pressed.connect(Game.buy_building.bind(i))
 		layer.add_child(button)
@@ -1132,13 +1146,13 @@ func _list_in(panel: Panel, title: String) -> VBoxContainer:
 	panel.add_child(box)
 	var title_label := Label.new()
 	title_label.text = title
-	title_label.add_theme_font_size_override("font_size", 28)
+	title_label.add_theme_font_size_override("font_size", 18)
 	box.add_child(title_label)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(panel.size.x - 24, panel.size.y - 70)
+	scroll.custom_minimum_size = Vector2(panel.size.x - 24, panel.size.y - 52)
 	box.add_child(scroll)
 	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 10)
+	list.add_theme_constant_override("separation", 4)
 	list.custom_minimum_size = Vector2(panel.size.x - 48, 0)
 	scroll.add_child(list)
 	return list
@@ -1276,8 +1290,8 @@ func _fill_spa() -> void:
 		var empty := Label.new()
 		empty.text = "No kittens are waiting. Catch one in the field first."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.custom_minimum_size = Vector2(620, 60)
-		empty.add_theme_font_size_override("font_size", 22)
+		empty.custom_minimum_size = Vector2(380, 40)
+		empty.add_theme_font_size_override("font_size", 16)
 		spa_list.add_child(empty)
 		return
 	for id in ids:
@@ -1290,13 +1304,13 @@ func _fill_spa() -> void:
 		row.add_child(line)
 		var label := Label.new()
 		label.text = str(creature["name"])
-		label.custom_minimum_size = Vector2(380, 48)
-		label.add_theme_font_size_override("font_size", 20)
+		label.custom_minimum_size = Vector2(230, 32)
+		label.add_theme_font_size_override("font_size", 16)
 		line.add_child(label)
 		var button := Button.new()
-		button.text = "Tend  %d" % cost
-		button.custom_minimum_size = Vector2(180, 52)
-		button.add_theme_font_size_override("font_size", 20)
+		button.text = "Tend %d" % cost
+		button.custom_minimum_size = Vector2(110, 32)
+		button.add_theme_font_size_override("font_size", 14)
 		button.pressed.connect(Game.tend.bind(pet_id))
 		line.add_child(button)
 		spa_list.add_child(row)

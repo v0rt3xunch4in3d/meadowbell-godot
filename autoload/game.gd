@@ -1328,12 +1328,12 @@ func _tuft_pos(index: int) -> Vector2:
 
 func building_rect(index: int) -> Rect2:
 	var rects: Array[Rect2] = [
-		Rect2(530, 300, 220, 150),
-		Rect2(330, 115, 160, 96),
-		Rect2(790, 110, 160, 96),
-		Rect2(300, 520, 160, 96),
-		Rect2(760, 500, 160, 96),
-		Rect2(980, 300, 150, 96),
+		Rect2(560, 268, 180, 120),
+		Rect2(24, 208, 150, 80),
+		Rect2(1090, 208, 160, 80),
+		Rect2(24, 420, 150, 80),
+		Rect2(250, 440, 160, 80),
+		Rect2(1040, 420, 160, 80),
 	]
 	if index < 0 or index >= rects.size():
 		return Rect2()
@@ -1404,7 +1404,7 @@ func exits_for(id: String) -> Array:
 	return open
 
 func _exit_list(id: String) -> Array:
-	var south := Rect2(540, 516, 200, 64)
+	var south := Rect2(540, 548, 200, 52)
 	var north := Rect2(490, 140, 300, 58)
 	var west := Rect2(0, 300, 130, 80)
 	var east := Rect2(1150, 300, 130, 80)
@@ -1415,9 +1415,9 @@ func _exit_list(id: String) -> Array:
 			{"id": "forest", "rect": Rect2(1090, 140, 180, 58), "label": "Forest"},
 			{"id": "arena", "rect": Rect2(0, 300, 130, 80), "label": "Arena"},
 			{"id": "portal", "rect": Rect2(1150, 300, 130, 80), "label": "Portal"},
-			{"id": "train", "rect": Rect2(0, 516, 190, 64), "label": "Training"},
-			{"id": "field", "rect": Rect2(540, 516, 200, 64), "label": "Field"},
-			{"id": "garden", "rect": Rect2(1080, 516, 190, 64), "label": "Garden"},
+			{"id": "train", "rect": Rect2(0, 548, 180, 52), "label": "Training"},
+			{"id": "field", "rect": Rect2(540, 548, 200, 52), "label": "Field"},
+			{"id": "garden", "rect": Rect2(1100, 548, 180, 52), "label": "Garden"},
 		]
 	if id == "field":
 		return [
