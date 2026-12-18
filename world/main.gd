@@ -439,7 +439,7 @@ func _build_ui() -> void:
 	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
 	deed_list = _list_in(deeds_panel, "Deeds")
 	building_list = _list_in(buildings_panel, "Buildings")
-	intro_panel = _card(Vector2(180, 140), Vector2(920, 400), "The field", "Animals step out of the grass. Catch them, take them to the farm, and care for them in the Health Spa until they feel better. Deeds pay a reward when you claim them. That is how the rest of the land opens.", "Okay", Game.dismiss_intro)
+	intro_panel = _card(Vector2(180, 140), Vector2(920, 400), "The field", "Animals step out of the grass. The farm is already open to the north, and the Town Hall is already built. Catch an animal, then open Deeds inside the hall. After that, buy the Health Spa and care for them there.", "Okay", Game.dismiss_intro)
 	note_panel = _card(Vector2(180, 160), Vector2(920, 360), "The meadow is open", "The field and the farm stay open. Click a building to go inside. The garden, training, arena, and portal open from the edges of the farm as you go. The other places are still locked on purpose.", "Explore", Game.finish_opening_note)
 	spa_panel = _panel(Vector2(24, 78), Vector2(520, 540))
 	spa_list = _list_in(spa_panel, "Kittens to treat")

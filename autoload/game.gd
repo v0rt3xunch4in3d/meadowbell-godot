@@ -287,9 +287,9 @@ func hint() -> String:
 	if step == 1:
 		return "Click an animal in the grass."
 	if step == 2:
-		return "Open Deeds and claim First bell. It pays 20 treats."
+		return "The farm is north. The Town Hall is already built. Open Deeds inside it and claim First bell."
 	if step == 3:
-		return "Open Buildings. Buy the Town Hall and the Health Spa."
+		return "Open Buildings and buy the Health Spa. The Town Hall is already yours."
 	if step == 4:
 		return "On the farm, click the Health Spa. Then click a kitten to put them in a bed."
 	if step == 5:
@@ -352,7 +352,7 @@ func _fresh_save() -> Dictionary:
 		"care": _zeros(1000),
 		"awakened": _zeros(1000),
 		"rest_until": _zeros(1000),
-		"buildings": _zeros(7),
+		"buildings": [1, 0, 0, 0, 0, 0, 0],
 		"achievements": [],
 		"deed_claimed": [],
 		"tutorial_step": 0,
@@ -376,6 +376,8 @@ func _heal_save() -> void:
 		save["buildings"] = _zeros(7)
 	while save["buildings"].size() < 7:
 		save["buildings"].append(0)
+	if int(save["buildings"][0]) < 1:
+		save["buildings"][0] = 1
 	for key in ["achievements", "deed_claimed"]:
 		if not save.has(key):
 			save[key] = []
@@ -727,7 +729,7 @@ func building_rect(index: int) -> Rect2:
 	return rects[index]
 
 func place_open(id: String) -> bool:
-	if id == "field":
+	if id == "field" or id == "farm" or id == "hall":
 		return true
 	if int(save.get("tutorial_step", 0)) < 4:
 		return false
