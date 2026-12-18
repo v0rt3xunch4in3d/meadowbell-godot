@@ -17,6 +17,8 @@ var toast := ""
 var toast_left := 0.0
 var rng := RandomNumberGenerator.new()
 var _save_wait := 0.0
+var rustle: Array = []
+var rustle_player: AudioStreamPlayer
 
 func _ready() -> void:
 	rng.randomize()
@@ -26,6 +28,11 @@ func _ready() -> void:
 		return
 	data = JSON.parse_string(file.get_as_text())
 	creatures = data["creatures"]
+	rustle_player = AudioStreamPlayer.new()
+	add_child(rustle_player)
+	var stream: AudioStream = load("res://art/sfx/rustle.wav") as AudioStream
+	if stream != null:
+		rustle_player.stream = stream
 	_load_or_new()
 	_release_rested()
 	changed.emit()
@@ -35,6 +42,7 @@ func _process(delta: float) -> void:
 		return
 	toast_left = maxf(0.0, toast_left - delta)
 	if scene_id == "field":
+		_tick_rustle(delta)
 		_move_animals(delta)
 		spawn_acc += delta
 		while spawn_acc >= 1.0:
@@ -50,7 +58,7 @@ func click_world(pos: Vector2) -> void:
 	if int(save["tutorial_step"]) == 0:
 		return
 	if scene_id == "field":
-		if int(save["tutorial_step"]) >= 4 and pos.y > 120.0 and pos.y < 190.0 and absf(pos.x - WORLD_W * 0.5) < 180.0:
+		if int(save["tutorial_step"]) >= 4 and pos.y > 8.0 and pos.y < 72.0 and absf(pos.x - WORLD_W * 0.5) < 180.0:
 			go("farm")
 			return
 		var hit: int = _animal_at(pos)
@@ -83,12 +91,24 @@ func click_world(pos: Vector2) -> void:
 		var building: int = _building_at(pos)
 		if building >= 0:
 			go(str(data["buildings"][building]["id"]))
+	elif scene_id == "portal":
+		if pos.distance_to(Vector2(346, 340)) < 120.0:
+			tell("The portal is quiet. It will take a charge later.")
+		elif pos.distance_to(Vector2(640, 330)) < 110.0:
+			go("chamber")
+		elif pos.distance_to(Vector2(934, 330)) < 110.0:
+			tell("This pad is waiting for a later mechanic.")
+	elif scene_id == "train":
+		if Rect2(150, 250, 280, 260).has_point(pos):
+			tell("The dummy waits. Training opens with leveled pets.")
 
 func go(next: String) -> void:
 	var lock := region_lock(next)
 	if lock != "":
 		tell(lock)
 		return
+	if scene_id == "field" and next != "field":
+		rustle.clear()
 	if next == "field":
 		for animal in alive:
 			animal["alive"] = false
@@ -103,30 +123,6 @@ func region_lock(id: String) -> String:
 	var step := int(save["tutorial_step"])
 	if step < 4:
 		return "Finish the opening on the field first."
-	if id == "farm" or _is_building(id):
-		return ""
-	if step < 5:
-		return "Tend the first animal on the farm first."
-	var deeds: Array = save["achievements"]
-	var awake := _awakened_count()
-	if id == "garden":
-		if deeds.size() < 2 or awake < 1:
-			return "Awaken a pet and finish two deeds."
-		return "The garden is not built in this version yet."
-	if id == "train" or id == "arena":
-		if deeds.size() < 3 or awake < 2:
-			return "Awaken two pets and finish three deeds."
-		return "Training and the arena are not built in this version yet."
-	if id == "portal":
-		if deeds.size() < 5 or awake < 3:
-			return "Awaken three pets and finish five deeds."
-		return "The portal is not built in this version yet."
-	if id == "mine":
-		return "The mine opens after a pet reaches level 5. Training comes first."
-	if id == "forest":
-		return "The forest opens after a pet reaches level 8. Training comes first."
-	if id == "stair":
-		return "The stair opens after you evolve a pet."
 	return ""
 
 func claim(deed_id: String) -> void:
@@ -346,7 +342,11 @@ func _heal_save() -> void:
 		save["total_catches"] = 0
 	if not save.has("beds") or save["beds"].size() < 6:
 		save["beds"] = [-1, -1, -1, -1, -1, -1]
-	var allowed := ["field", "farm", "hall", "smith", "shop", "altar", "spa", "tomorrow", "chamber"]
+	if not save.has("arena_rail"):
+		save["arena_rail"] = 0
+	if not save.has("garden_plots"):
+		save["garden_plots"] = 1
+	var allowed := ["field", "farm", "hall", "smith", "shop", "altar", "spa", "tomorrow", "chamber", "mine", "stair", "forest", "arena", "portal", "train", "garden"]
 	scene_id = str(save.get("scene", "field"))
 	if not allowed.has(scene_id):
 		scene_id = "field"
@@ -366,17 +366,19 @@ func _spawn_tick() -> void:
 			count += 1
 	if count >= cap:
 		return
-	# Quiet early grass. Five tufts, a small chance each second.
+	# A bush rustles, then the pet steps out.
 	var chance: float = 0.08 if _awakened_count() < 1 else 0.16
 	for i in range(6):
 		if count >= cap:
 			return
 		if rng.randf() > chance:
 			continue
-		var id := _pick_basic()
+		if _tuft_busy(i):
+			continue
+		var id: int = _pick_basic()
 		if id < 0:
 			continue
-		_activate(id, _tuft_pos(i))
+		_queue_rustle(id, i)
 		count += 1
 
 func _ensure_one_animal() -> void:
@@ -386,7 +388,7 @@ func _ensure_one_animal() -> void:
 	var id := _pick_basic()
 	if id < 0:
 		id = 0
-	_activate(id, Vector2(WORLD_W * 0.5, 480))
+	_queue_rustle(id, 0)
 
 func _activate(id: int, pos: Vector2) -> void:
 	var creature: Dictionary = creatures[id]
@@ -625,15 +627,81 @@ func _animal_at(pos: Vector2) -> int:
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
-		Vector2(320, 400), Vector2(640, 400), Vector2(960, 400),
-		Vector2(320, 560), Vector2(640, 560), Vector2(960, 560),
+		Vector2(538, 300), Vector2(742, 300),
+		Vector2(538, 430), Vector2(742, 430),
+		Vector2(340, 365), Vector2(940, 365),
 	]
 	return spots[index % spots.size()]
 
 func building_rect(index: int) -> Rect2:
-	if index < 4:
-		return Rect2(120.0 + float(index) * 270.0, 170.0, 230.0, 140.0)
-	return Rect2(255.0 + float(index - 4) * 270.0, 360.0, 230.0, 140.0)
+	var rects: Array[Rect2] = [
+		Rect2(450, 228, 190, 76),
+		Rect2(830, 172, 190, 76),
+		Rect2(700, 372, 190, 76),
+		Rect2(188, 292, 168, 68),
+		Rect2(318, 482, 176, 76),
+		Rect2(548, 548, 180, 68),
+		Rect2(990, 392, 168, 68),
+	]
+	if index < 0 or index >= rects.size():
+		return Rect2()
+	return rects[index]
+
+func upgrade_arena() -> void:
+	var level: int = int(save.get("arena_rail", 0))
+	if level >= 3:
+		tell("The rail will not go any higher.")
+		return
+	var costs: Array[int] = [8, 20, 45]
+	var cost: int = costs[level]
+	if int(save["treats"]) < cost:
+		tell("Raising the rail needs %d treats." % cost)
+		return
+	save["treats"] = int(save["treats"]) - cost
+	save["arena_rail"] = level + 1
+	var made: Array[String] = ["a taller wooden rail", "a stone rail", "an iron rail"]
+	tell("The arena now has %s." % made[level])
+	changed.emit()
+	write_save()
+
+func upgrade_garden() -> void:
+	if int(save.get("garden_plots", 1)) >= 2:
+		tell("The other half is already planted.")
+		return
+	if int(save["treats"]) < 12:
+		tell("New plots need 12 treats.")
+		return
+	save["treats"] = int(save["treats"]) - 12
+	save["garden_plots"] = 2
+	tell("The empty half is marked for planting.")
+	changed.emit()
+	write_save()
+
+func _queue_rustle(id: int, tuft: int) -> void:
+	var spot: Dictionary = {"id": id, "tuft": tuft, "t": 0.55}
+	rustle.append(spot)
+	if rustle_player != null and rustle_player.stream != null:
+		rustle_player.play()
+
+func _tuft_busy(index: int) -> bool:
+	for item in rustle:
+		var row: Dictionary = item
+		if int(row["tuft"]) == index:
+			return true
+	return false
+
+func _tick_rustle(delta: float) -> void:
+	if rustle.is_empty():
+		return
+	var keep: Array = []
+	for item in rustle:
+		var row: Dictionary = item
+		row["t"] = float(row["t"]) - delta
+		if float(row["t"]) <= 0.0:
+			_activate(int(row["id"]), _tuft_pos(int(row["tuft"])))
+		else:
+			keep.append(row)
+	rustle = keep
 
 func bed_count() -> int:
 	var spa: int = int(save["buildings"][4])

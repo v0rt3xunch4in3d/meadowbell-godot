@@ -16,6 +16,17 @@ var spa_list: VBoxContainer
 var place_panel: Panel
 var place_body: VBoxContainer
 var back_button: Button
+var rail_button: Button
+var garden_button: Button
+var tex_field: Texture2D = preload("res://art/regions/field.jpg")
+var tex_farm: Texture2D = preload("res://art/regions/farm.jpg")
+var tex_mine: Texture2D = preload("res://art/regions/mine.jpg")
+var tex_stair: Texture2D = preload("res://art/regions/stair.jpg")
+var tex_forest: Texture2D = preload("res://art/regions/forest.jpg")
+var tex_arena: Texture2D = preload("res://art/regions/arena.jpg")
+var tex_portal: Texture2D = preload("res://art/regions/portal.jpg")
+var tex_train: Texture2D = preload("res://art/regions/train.jpg")
+var tex_garden: Texture2D = preload("res://art/regions/garden.jpg")
 
 func _ready() -> void:
 	_build_ui()
@@ -35,25 +46,44 @@ func _unhandled_input(event: InputEvent) -> void:
 func _draw() -> void:
 	if Game.save.is_empty():
 		return
-	if Game.scene_id == "field":
+	var scene: String = Game.scene_id
+	if scene == "field":
 		_draw_field()
-	elif Game.scene_id == "farm":
+	elif scene == "farm":
 		_draw_farm()
-	elif Game.scene_id == "spa":
+	elif scene == "spa":
 		_draw_spa()
+	elif scene == "mine":
+		_paint(tex_mine)
+	elif scene == "stair":
+		_paint(tex_stair)
+	elif scene == "forest":
+		_paint(tex_forest)
+	elif scene == "arena":
+		_paint(tex_arena)
+		_draw_rail()
+	elif scene == "portal":
+		_paint(tex_portal)
+		_draw_portal_tags()
+	elif scene == "train":
+		_paint(tex_train)
+		draw_string(ThemeDB.fallback_font, Vector2(170, 240), "Dummy", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	elif scene == "garden":
+		_paint(tex_garden)
+		_draw_extra_plots()
 	else:
 		draw_rect(Rect2(0, 0, 1280, 720), Color("241e14"))
 
+func _paint(tex: Texture2D) -> void:
+	draw_texture_rect(tex, Rect2(0, 0, 1280, 720), false)
+
 func _draw_field() -> void:
-	draw_rect(Rect2(0, 0, 1280, 720), Color("24301b"))
-	draw_rect(Rect2(80, 300, 1120, 340), Color("2c3b20"))
-	for i in range(6):
-		var tuft: Vector2 = Game._tuft_pos(i)
-		for blade in range(-3, 4):
-			draw_line(tuft + Vector2(blade * 6, 8), tuft + Vector2(blade * 8, -28), Color("8fa56a"), 4.0)
+	_paint(tex_field)
+	_draw_extra_bushes()
+	_draw_rustle()
 	if int(Game.save.get("tutorial_step", 0)) >= 4:
-		draw_rect(Rect2(460, 124, 360, 56), Color("5c4630"))
-		draw_string(ThemeDB.fallback_font, Vector2(560, 162), "To the farm", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color("f4efe2"))
+		draw_rect(Rect2(500, 16, 280, 48), Color(0.2, 0.16, 0.1, 0.82))
+		draw_string(ThemeDB.fallback_font, Vector2(560, 48), "To the farm", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
 	for animal in Game.alive:
 		if not animal["alive"]:
 			continue
@@ -62,28 +92,84 @@ func _draw_field() -> void:
 		if int(animal["need"]) > 1:
 			draw_string(ThemeDB.fallback_font, pos + Vector2(-16, -36), "%d" % (int(animal["need"]) - int(animal["clicks"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
 
+func _draw_extra_bushes() -> void:
+	for index in [4, 5]:
+		var tuft: Vector2 = Game._tuft_pos(index)
+		draw_circle(tuft + Vector2(0, 6), 28, Color("3f6a3a"))
+		draw_circle(tuft + Vector2(0, -4), 22, Color("6d9a52"))
+
+func _draw_rustle() -> void:
+	var wobble: float = 7.0 if int(Time.get_ticks_msec() / 90) % 2 == 0 else -7.0
+	for item in Game.rustle:
+		var row: Dictionary = item
+		var tuft: Vector2 = Game._tuft_pos(int(row["tuft"]))
+		for blade in range(-2, 3):
+			draw_line(tuft + Vector2(blade * 8, 10), tuft + Vector2(blade * 8 + wobble, -26), Color("dfe8b0"), 3.0)
+
 func _draw_farm() -> void:
-	draw_rect(Rect2(0, 0, 1280, 720), Color("3d4a28"))
-	draw_rect(Rect2(100, 80, 1080, 540), Color("6d5333"))
-	_map_label(Vector2(40, 118), "Mine")
-	_map_label(Vector2(560, 118), "Stairway")
-	_map_label(Vector2(980, 118), "Forest")
-	_map_label(Vector2(8, 340), "Arena")
-	_map_label(Vector2(1190, 340), "Portal")
-	_map_label(Vector2(40, 650), "Training")
-	draw_rect(Rect2(460, 640, 360, 64), Color("5c4630"))
-	draw_string(ThemeDB.fallback_font, Vector2(560, 682), "To the field", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color("f4efe2"))
-	_map_label(Vector2(1040, 650), "Garden")
+	_paint(tex_farm)
+	_draw_sway()
+	_edge_sign(Vector2(24, 24), "Mine")
+	_edge_sign(Vector2(560, 24), "Stairway")
+	_edge_sign(Vector2(1040, 24), "Forest")
+	_edge_sign(Vector2(16, 330), "Arena")
+	_edge_sign(Vector2(1160, 330), "Portal")
+	_edge_sign(Vector2(24, 650), "Training")
+	draw_rect(Rect2(500, 656, 280, 48), Color(0.2, 0.16, 0.1, 0.82))
+	draw_string(ThemeDB.fallback_font, Vector2(560, 688), "To the field", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
+	_edge_sign(Vector2(1040, 650), "Garden")
 	var buildings: Array = Game.data["buildings"]
 	for i in range(buildings.size()):
 		var rect: Rect2 = Game.building_rect(i)
 		var built: bool = int(Game.save["buildings"][i]) > 0
-		draw_rect(rect, Color("8a5a32") if built else Color("4a3b2a"))
-		draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, 8), Color("e2c48a"))
+		draw_rect(rect, Color(0.28, 0.2, 0.12, 0.88) if built else Color(0.16, 0.14, 0.1, 0.72))
 		var building: Dictionary = buildings[i]
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(16, 56), str(building["short"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color("f4efe2"))
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(16, 96), "Lv %d" % int(Game.save["buildings"][i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-	draw_string(ThemeDB.fallback_font, Vector2(500, 130), "Farm", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color("f4efe2"))
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(12, 32), str(building["short"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(12, 58), "Lv %d" % int(Game.save["buildings"][i]), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
+
+func _draw_sway() -> void:
+	var frame: int = int(Time.get_ticks_msec() / 420) % 2
+	var lean: float = -4.0 if frame == 0 else 4.0
+	for i in range(10):
+		var base := Vector2(90.0 + float(i) * 120.0, 690.0)
+		draw_line(base, base + Vector2(lean, -16), Color(0.55, 0.72, 0.4, 0.85), 3.0)
+		var high := Vector2(140.0 + float(i) * 110.0, 120.0)
+		draw_line(high, high + Vector2(lean, -14), Color(0.62, 0.78, 0.46, 0.55), 2.0)
+
+func _draw_rail() -> void:
+	var level: int = int(Game.save.get("arena_rail", 0))
+	if level <= 0:
+		return
+	var color := Color("8a6238")
+	var thick: float = 6.0
+	if level == 2:
+		color = Color("9aa3a8")
+		thick = 8.0
+	elif level >= 3:
+		color = Color("5d646c")
+		thick = 10.0
+	var lift: float = 18.0 * float(level)
+	draw_rect(Rect2(250, 250 - lift, 780, thick), color)
+	draw_rect(Rect2(250, 470, 780, thick), color)
+	draw_rect(Rect2(250, 250 - lift, thick, 220 + lift), color)
+	draw_rect(Rect2(1030 - thick, 250 - lift, thick, 220 + lift), color)
+
+func _draw_portal_tags() -> void:
+	draw_string(ThemeDB.fallback_font, Vector2(280, 250), "Portal", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(560, 250), "Evolve", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	draw_string(ThemeDB.fallback_font, Vector2(860, 250), "Later", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+
+func _draw_extra_plots() -> void:
+	if int(Game.save.get("garden_plots", 1)) < 2:
+		return
+	for i in range(3):
+		var plot := Rect2(760, 220 + i * 110, 280, 80)
+		draw_rect(plot, Color("6a5336"))
+		draw_rect(Rect2(plot.position + Vector2(12, 16), Vector2(plot.size.x - 24, plot.size.y - 28)), Color("3f6a32"))
+
+func _edge_sign(pos: Vector2, text: String) -> void:
+	draw_string(ThemeDB.fallback_font, pos + Vector2(1, 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.1, 0.08, 0.05, 0.8))
+	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
 func _draw_spa() -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color("243428"))
@@ -140,6 +226,8 @@ func _build_ui() -> void:
 	place_panel = _panel(Vector2(160, 80), Vector2(960, 520))
 	place_body = _list_in(place_panel, "Building")
 	back_button = _button("Back to farm", Vector2(24, 640), Vector2(240, 56), func() -> void: Game.go("farm"))
+	rail_button = _button("Raise rail", Vector2(980, 24), Vector2(260, 56), Game.upgrade_arena)
+	garden_button = _button("Plant the other half", Vector2(860, 24), Vector2(380, 56), Game.upgrade_garden)
 
 func _label(pos: Vector2, width: float, font_size: int) -> Label:
 	var label := Label.new()
@@ -416,7 +504,14 @@ func _refresh() -> void:
 	intro_panel.visible = step == 0
 	note_panel.visible = step == 5
 	var inside: bool = Game._is_building(Game.scene_id)
-	back_button.visible = inside
+	var on_map: bool = ["mine", "stair", "forest", "arena", "portal", "train", "garden"].has(Game.scene_id)
+	back_button.visible = inside or on_map
+	rail_button.visible = Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 3
+	if rail_button.visible:
+		var level: int = int(Game.save.get("arena_rail", 0))
+		var costs: Array[int] = [8, 20, 45]
+		rail_button.text = "Raise rail  %d" % costs[level]
+	garden_button.visible = Game.scene_id == "garden" and int(Game.save.get("garden_plots", 1)) < 2
 	spa_panel.visible = Game.scene_id == "spa"
 	place_panel.visible = inside and Game.scene_id != "spa"
 	if deeds_panel.visible:
