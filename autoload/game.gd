@@ -349,7 +349,7 @@ func guide_line() -> String:
 		"train":
 			return "Training. Choose a pet. They earn treats and XP while you watch."
 		"arena":
-			return "Arena. Bring pets, then fight the wooden dummy."
+			return "Arena. Pick active or passive. Each mode has its own row of dummies, and you unlock the next by winning."
 		"portal":
 			return "Portal. Feed the left ring. The meadow turns brisk for a short while."
 		"mine":
@@ -592,6 +592,8 @@ func _fresh_save() -> Dictionary:
 		"runs": {"mine": _blank_run(), "forest": _blank_run()},
 		"mine_best": 0,
 		"forest_best": 0,
+		"active_clears": 0,
+		"passive_clears": 0,
 	}
 
 func _heal_save() -> void:
@@ -1339,6 +1341,10 @@ func _heal_field() -> void:
 		save["mine_best"] = 0
 	if not save.has("forest_best"):
 		save["forest_best"] = 0
+	if not save.has("active_clears"):
+		save["active_clears"] = 0
+	if not save.has("passive_clears"):
+		save["passive_clears"] = 0
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
@@ -1478,8 +1484,9 @@ func _exit_list(id: String) -> Array:
 		]
 	if id == "garden":
 		return [
-			{"id": "portal", "rect": Rect2(430, 68, 160, 48), "label": "Portal"},
-			{"id": "field", "rect": Rect2(280, 560, 170, 52), "label": "Field"},
+			{"id": "farm", "rect": Rect2(8, 150, 118, 430), "label": "Farm"},
+			{"id": "portal", "rect": Rect2(620, 64, 180, 48), "label": "Portal"},
+			{"id": "field", "rect": Rect2(200, 590, 200, 48), "label": "Field"},
 		]
 	if id == "chamber":
 		return [{"id": "portal", "rect": Rect2(540, 575, 200, 48), "label": "Portal"}]
@@ -1641,7 +1648,7 @@ func add_grow_cut(amount: int) -> void:
 func plot_rect(index: int) -> Rect2:
 	var col: int = index % 2
 	var row: int = int(index / 2.0)
-	return Rect2(150.0 + float(col) * 240.0, 190.0 + float(row) * 180.0, 210.0, 150.0)
+	return Rect2(148.0 + float(col) * 200.0, 150.0 + float(row) * 210.0, 184.0, 188.0)
 
 func tend_plot(index: int) -> void:
 	if index < 0 or index >= save["crops"].size():
@@ -1905,11 +1912,19 @@ func start_battle(tier: int) -> void:
 	if pending_mode != "active" and pending_mode != "passive":
 		tell("Choose active or passive first.")
 		return
+	if tier < 1 or tier > 10:
+		return
+	if not tier_unlocked(pending_mode, tier):
+		tell("Beat the previous dummy in this mode first.")
+		return
+	if pending_mode == "passive" and _party_ready(tier) < 3:
+		tell("Passive needs 3 pets of level %d. It cannot hurt them." % tier_level(tier))
+		return
 	var picked: Array = battle["picked"]
 	if picked.is_empty():
 		tell("Choose at least one pet.")
 		return
-	var enemy: Dictionary = _enemy(tier)
+	var enemy: Dictionary = _enemy(tier, pending_mode)
 	var hp: Array = []
 	var mx: Array = []
 	var party: Array = []
@@ -1970,7 +1985,7 @@ func _tick_battle(delta: float) -> void:
 	if str(battle["mode"]) == "active" and scene_id != "arena":
 		return
 	battle["acc"] = float(battle.get("acc", 0.0)) + delta
-	var step := 0.75 if str(battle["mode"]) == "active" else 1.5
+	var step := 0.8 if str(battle["mode"]) == "active" else 1.5
 	if float(battle["acc"]) < step:
 		return
 	battle["acc"] = 0.0
@@ -1983,16 +1998,19 @@ func _battle_round() -> void:
 	if party.is_empty() or hp.size() != party.size():
 		battle["mode"] = ""
 		return
-	var enemy: Dictionary = _enemy(int(battle.get("tier", 1)))
+	var enemy: Dictionary = _enemy(int(battle.get("tier", 1)), str(battle.get("mode", "active")))
+	var passive: bool = str(battle.get("mode", "")) == "passive"
 	for i in range(party.size()):
 		if int(hp[i]) <= 0:
 			continue
 		var stats: Dictionary = _battle_stats(int(party[i]))
-		var form: float = float(battle.get("form", 1.0))
+		var form: float = 1.0 if passive else float(battle.get("form", 1.0))
 		var dmg: int = maxi(1, int(round((float(stats["atk"]) - float(enemy["def"]) / 2.0) * form)))
 		battle["enemy_hp"] = int(battle["enemy_hp"]) - dmg
 	if int(battle["enemy_hp"]) <= 0:
 		_finish_battle(true)
+		return
+	if passive:
 		return
 	var target := -1
 	for i in range(party.size()):
@@ -2019,17 +2037,20 @@ func _finish_battle(won: bool) -> void:
 	var tier: int = int(battle.get("tier", 1))
 	var party: Array = battle["party"]
 	var hp: Array = battle["pet_hp"]
+	var mode_now := str(battle.get("mode", ""))
 	battle["mode"] = ""
 	battle["party"] = []
 	battle["enemy_hp"] = 0
 	if won:
-		var pay: int = 4 if tier <= 1 else 12
+		var pay: int = 4 + (tier - 1) * 3
 		save["treats"] = int(save["treats"]) + pay
 		if tier >= 2:
 			save["gold"] = int(save.get("gold", 0)) + 1
 		for i in range(party.size()):
 			if i < hp.size() and int(hp[i]) > 0:
-				_grant_xp(int(party[i]), 1 if tier <= 1 else 2)
+				_grant_xp(int(party[i]), 1 + int(tier / 3))
+		var key := "active_clears" if str(mode_now) == "active" else "passive_clears"
+		save[key] = maxi(int(save.get(key, 0)), tier)
 		tell("Won. +%d treats." % pay)
 	else:
 		tell("The party is beaten back.")
@@ -2167,6 +2188,8 @@ func active_pet_rows() -> Array:
 func _pet_row(pet: int, stats: Dictionary, current: int, maximum: int, combat: bool) -> Dictionary:
 	return {
 		"name": str(creatures[pet]["name"]),
+		"id": pet,
+		"rarity": int(creatures[pet]["rarity"]),
 		"lv": pet_level(pet),
 		"cap": level_cap_for(pet),
 		"hp": current,
@@ -2223,10 +2246,59 @@ func _building_level(index: int) -> int:
 		return 0
 	return int(save["buildings"][index])
 
-func _enemy(tier: int) -> Dictionary:
-	if tier <= 1:
-		return {"name": "Wooden Dummy", "hp": 28, "atk": 2, "def": 0}
-	return {"name": "Reinforced Dummy", "hp": 110, "atk": 8, "def": 4}
+func tier_level(tier: int) -> int:
+	var levels: Array[int] = [1, 2, 4, 6, 9, 12, 16, 22, 30, 40]
+	return levels[clampi(tier, 1, 10) - 1]
+
+func tier_name(tier: int) -> String:
+	var names: Array[String] = [
+		"Heavily damaged dummy",
+		"Damaged dummy",
+		"Slightly damaged dummy",
+		"Regular training dummy",
+		"Strengthened dummy",
+		"Magically powered dummy",
+		"Double powered dummy",
+		"Godly dummy",
+		"Overgodly dummy",
+		"The Chosen dummy",
+	]
+	return names[clampi(tier, 1, 10) - 1]
+
+func clears_of(mode: String) -> int:
+	var key := "active_clears" if mode == "active" else "passive_clears"
+	return int(save.get(key, 0))
+
+func tier_unlocked(mode: String, tier: int) -> bool:
+	if mode != "active" and mode != "passive":
+		return false
+	if tier < 1 or tier > 10:
+		return false
+	return tier <= clears_of(mode) + 1
+
+func _party_ready(tier: int) -> int:
+	var need: int = tier_level(tier)
+	var count := 0
+	var picked: Array = save["battle"]["picked"] if typeof(save.get("battle")) == TYPE_DICTIONARY else []
+	for id in picked:
+		if pet_level(int(id)) >= need:
+			count += 1
+	return count
+
+func _enemy(tier: int, mode: String = "") -> Dictionary:
+	var lv: int = tier_level(tier)
+	var name := tier_name(tier)
+	if mode == "":
+		var battle: Dictionary = save.get("battle", {})
+		mode = str(battle.get("mode", "active"))
+	var atk_pet: int = 3 * lv
+	if mode == "passive":
+		var rounds: int = int(300.0 / 1.5)
+		return {"name": name, "hp": 6 * atk_pet * rounds, "atk": 0, "def": 0, "lv": lv}
+	var rounds_a: int = int(round(10.0 / 0.8))
+	var hp: int = int(round(3.0 * float(atk_pet) * 1.45 * float(rounds_a)))
+	var eatk: int = int(round(2.63 * float(lv)))
+	return {"name": name, "hp": maxi(40, hp), "atk": maxi(2, eatk), "def": 0, "lv": lv}
 
 func _blank_plots() -> Array:
 	var out: Array = []

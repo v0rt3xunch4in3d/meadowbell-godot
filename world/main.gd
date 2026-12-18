@@ -23,6 +23,8 @@ var train_list: VBoxContainer
 var arena_panel: Panel
 var arena_list: VBoxContainer
 var retreat_button: Button
+var road_button: Button
+var side_button: Button
 var _refresh_queued := false
 var tex_field: Texture2D = preload("res://art/regions/field.jpg")
 var tex_farm: Texture2D = preload("res://art/regions/farm.jpg")
@@ -89,7 +91,7 @@ var beat_len := 1.35
 var beat_kind := "tap"
 var beat_on := false
 var beat_a := Vector2(640, 340)
-var beat_b := Vector2(730, 390)
+var beat_r := 34.0
 var note_hold := false
 var challenge_panel: Panel
 var challenge_list: VBoxContainer
@@ -346,9 +348,8 @@ func _draw_pixel_building(index: int, rect: Rect2, built: bool) -> void:
 func _draw_plots() -> void:
 	for i in range(4):
 		var rect: Rect2 = Game.plot_rect(i)
-		draw_rect(rect, Color(0.42, 0.3, 0.16, 0.82))
-		draw_rect(Rect2(rect.position + Vector2(10, 10), rect.size - Vector2(20, 20)), Color(0.25, 0.4, 0.18, 0.9))
-		draw_multiline_string(ThemeDB.fallback_font, rect.position + Vector2(18, 36), Game.plot_label(i), HORIZONTAL_ALIGNMENT_LEFT, 170, 22, 4, Color("f4efe2"))
+		draw_rect(rect, Color(0.95, 0.9, 0.75, 0.9), false, 3.0)
+		draw_multiline_string(ThemeDB.fallback_font, rect.position + Vector2(12, 28), Game.plot_label(i), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 20, 18, 2, Color("f4efe2"))
 
 func _draw_outing(title: String, line: String) -> void:
 	draw_rect(Rect2(360, 70, 620, 130), Color(0.1, 0.1, 0.08, 0.55))
@@ -373,10 +374,10 @@ func _draw_battle() -> void:
 		if pet_id >= 0 and pet_id < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet_id]
 			_draw_creature(spot, int(creature["color"]), 3.0)
-			draw_string(ThemeDB.fallback_font, spot + Vector2(-40, 36), str(creature["name"]).substr(0, 12), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f4efe2"))
+			_draw_rarity_text(spot + Vector2(-40, 36), str(creature["name"]).substr(0, 12), int(creature["rarity"]), 16)
 			draw_string(ThemeDB.fallback_font, spot + Vector2(-40, 56), "Lv %d" % Game.pet_level(pet_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f4efe2"))
 		_hp_bar(spot + Vector2(-46, 68), int(hp[i]), int(mx[i]))
-	var enemy: Dictionary = Game._enemy(int(battle.get("tier", 1)))
+	var enemy: Dictionary = Game._enemy(int(battle.get("tier", 1)), str(battle.get("mode", "active")))
 	var foe := Vector2(980, 300)
 	draw_rect(Rect2(foe + Vector2(-28, -10), Vector2(56, 40)), Color("8a6238"))
 	draw_circle(foe + Vector2(0, -28), 16, Color("c4a574"))
@@ -386,7 +387,7 @@ func _draw_battle() -> void:
 	_hp_bar(foe + Vector2(-60, 70), int(battle.get("enemy_hp", 0)), int(battle.get("enemy_max", 1)))
 	var mode := "Active" if str(battle.get("mode", "")) == "active" else "Passive"
 	draw_string(ThemeDB.fallback_font, Vector2(520, 150), "%s  form %.0f%%" % [mode, float(battle.get("form", 1.0)) * 100.0], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-	if str(battle.get("mode", "")) == "active" and int(battle.get("tier", 1)) <= 2:
+	if str(battle.get("mode", "")) == "active":
 		_draw_beat()
 
 func _hp_bar(pos: Vector2, current: int, maximum: int) -> void:
@@ -514,7 +515,7 @@ func _tick_beat(delta: float) -> void:
 	if Game.save.is_empty():
 		return
 	var battle: Dictionary = Game.save.get("battle", {})
-	var live: bool = Game.battle_running() and str(battle.get("mode", "")) == "active" and Game.scene_id == "arena" and int(battle.get("tier", 1)) <= 2 and not Game.at_menu and not bag_open
+	var live: bool = Game.battle_running() and str(battle.get("mode", "")) == "active" and Game.scene_id == "arena" and not Game.at_menu and not bag_open
 	if not live:
 		beat_on = false
 		note_hold = false
@@ -528,56 +529,57 @@ func _tick_beat(delta: float) -> void:
 		_arm_beat()
 
 func _arm_beat() -> void:
+	var tier: int = int(Game.save.get("battle", {}).get("tier", 1))
 	beat_t = 0.0
 	beat_on = true
 	note_hold = false
-	beat_kind = "drag" if randf() > 0.45 else "tap"
-	beat_a = Vector2(560.0 + randf() * 140.0, 270.0 + randf() * 70.0)
-	beat_b = beat_a + Vector2(110.0, 36.0)
+	beat_len = maxf(0.72, 1.55 - float(tier - 1) * 0.09)
+	beat_r = maxf(16.0, 34.0 - float(tier - 1) * 2.0)
+	beat_a = Vector2(500.0 + randf() * 220.0, 250.0 + randf() * 150.0)
+
+func _note_phase() -> String:
+	if beat_len <= 0.0:
+		return "gone"
+	var along: float = beat_t / beat_len
+	if along < 0.22:
+		return "white"
+	if along < 0.50:
+		return "green"
+	if along < 0.72:
+		return "yellow"
+	if along < 0.90:
+		return "red"
+	return "gone"
 
 func _beat_input(event: InputEvent) -> bool:
-	if not beat_on or not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+	if not beat_on or not (event is InputEventMouseButton) or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return false
-	var window: bool = beat_t > beat_len * 0.62 and beat_t < beat_len * 0.96
 	var at: Vector2 = event.position
-	if beat_kind == "tap" and event.pressed:
-		if at.distance_to(beat_a) > 70.0:
-			return false
-		if window and at.distance_to(beat_a) < 42.0:
-			Game.rhythm_hit()
-		else:
-			Game.rhythm_miss()
-		_arm_beat()
-		return true
-	if beat_kind == "drag" and event.pressed and at.distance_to(beat_a) < 42.0:
-		note_hold = true
-		return true
-	if beat_kind == "drag" and not event.pressed and note_hold:
-		note_hold = false
-		if window and at.distance_to(beat_b) < 48.0:
-			Game.rhythm_hit()
-		else:
-			Game.rhythm_miss()
-		_arm_beat()
-		return true
-	return false
+	if at.distance_to(beat_a) > beat_r + 8.0:
+		return false
+	var phase := _note_phase()
+	if phase == "green" or phase == "yellow" or phase == "red":
+		Game.rhythm_hit()
+	else:
+		Game.rhythm_miss()
+	_arm_beat()
+	return true
 
 func _draw_beat() -> void:
 	if not beat_on:
 		return
-	var life: float = clampf(1.0 - beat_t / beat_len, 0.0, 1.0)
-	var window := beat_t > beat_len * 0.62 and beat_t < beat_len * 0.96
-	var ring := Color(0.45, 0.95, 0.5, 0.95) if window else Color(0.95, 0.75, 0.35, 0.9)
-	draw_rect(Rect2(500, 230, 320, 200), Color(0.05, 0.06, 0.08, 0.45))
-	draw_circle(beat_a, 18.0, Color(0.95, 0.9, 0.7, 0.9))
-	draw_arc(beat_a, 18.0 + life * 54.0, 0, TAU, 32, ring, 3.0)
-	if beat_kind == "drag":
-		draw_line(beat_a, beat_b, Color(0.7, 0.85, 1.0, 0.8), 4.0)
-		draw_circle(beat_b, 14.0, Color(0.55, 0.75, 1.0, 0.9))
-	var word := "Drag" if beat_kind == "drag" else "Tap"
-	if window:
-		word += " now"
-	draw_string(ThemeDB.fallback_font, Vector2(610, 250), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("f4efe2"))
+	var phase := _note_phase()
+	if phase == "gone":
+		return
+	var col := Color("f4f4f4")
+	if phase == "green":
+		col = Color("3dba4a")
+	elif phase == "yellow":
+		col = Color("f0d056")
+	elif phase == "red":
+		col = Color("d4553a")
+	draw_circle(beat_a, beat_r, col)
+	draw_arc(beat_a, beat_r + 3.0, 0, TAU, 24, Color(0.1, 0.08, 0.06, 0.85), 2.0)
 
 func _draw_portal_tags() -> void:
 	var left: int = Game.portal_left()
@@ -612,7 +614,7 @@ func _draw_spa() -> void:
 			_draw_creature(spot + Vector2(28, 18), int(creature["color"]), 1.2, pet)
 			var left: int = Game.seconds_left(pet)
 			draw_string(ThemeDB.fallback_font, spot + Vector2(52, 6), _clock(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f6e27a"))
-			draw_string(ThemeDB.fallback_font, spot + Vector2(52, 28), str(creature["name"]).substr(0, 16), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("f4efe2"))
+			_draw_rarity_text(spot + Vector2(52, 28), str(creature["name"]).substr(0, 16), int(creature["rarity"]), 14)
 		else:
 			draw_string(ThemeDB.fallback_font, spot + Vector2(16, 28), "Empty bed", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c8b89a"))
 
@@ -666,8 +668,15 @@ func _build_ui() -> void:
 	spa_list = _list_in(spa_panel, "Kittens to treat")
 	place_panel = _panel(Vector2(16, 64), Vector2(460, 420))
 	place_body = _list_in(place_panel, "Building")
-	back_button = _button("Back to farm", Vector2(24, 640), Vector2(240, 56), func() -> void: Game.go("farm"))
+	back_button = _button("Back to farm", Vector2(1000, 560), Vector2(240, 52), func() -> void: Game.go("farm"))
+	back_button.z_index = 40
 	back_button.visible = false
+	road_button = _button("Arena", Vector2(760, 560), Vector2(180, 52), _leave_road)
+	road_button.z_index = 40
+	road_button.visible = false
+	side_button = _button("Stairway", Vector2(560, 560), Vector2(180, 52), func() -> void: Game.go("stair"))
+	side_button.z_index = 40
+	side_button.visible = false
 	rail_button = _button("Raise rail", Vector2(980, 460), Vector2(260, 48), Game.upgrade_arena)
 	garden_button = _button("Plant the other half", Vector2(860, 24), Vector2(380, 56), Game.upgrade_garden)
 	train_panel = _panel(Vector2(760, 70), Vector2(480, 460))
@@ -997,12 +1006,13 @@ func _fill_pets() -> void:
 	for item in rows:
 		var row: Dictionary = item
 		var line := HBoxContainer.new()
-		var name := Label.new()
-		name.text = "%s %d/%d" % [str(row["name"]).substr(0, 12), int(row["lv"]), int(row["cap"])]
-		name.custom_minimum_size = Vector2(150, 28)
-		name.add_theme_font_size_override("font_size", 14)
-		name.add_theme_color_override("font_color", Color("f4efe2"))
-		line.add_child(name)
+		line.add_child(_name_node(str(row["name"]).substr(0, 12), int(row.get("rarity", 0)), 14))
+		var lv := Label.new()
+		lv.text = "%d/%d" % [int(row["lv"]), int(row["cap"])]
+		lv.custom_minimum_size = Vector2(52, 22)
+		lv.add_theme_font_size_override("font_size", 14)
+		lv.add_theme_color_override("font_color", Color("f4efe2"))
+		line.add_child(lv)
 		var hp_text := "%d/%d" % [int(row["hp"]), int(row["max"])] if bool(row["combat"]) else str(int(row["max"]))
 		_stat_bit(line, icon_heart, hp_text)
 		_stat_bit(line, icon_swords, str(int(row["atk"])))
@@ -1439,11 +1449,7 @@ func _fill_spa() -> void:
 		row.add_theme_stylebox_override("panel", _box_style(Color(0.16, 0.13, 0.09, 0.96)))
 		var line := HBoxContainer.new()
 		row.add_child(line)
-		var label := Label.new()
-		label.text = str(creature["name"])
-		label.custom_minimum_size = Vector2(230, 32)
-		label.add_theme_font_size_override("font_size", 16)
-		line.add_child(label)
+		line.add_child(_name_node(str(creature["name"]), int(creature["rarity"]), 16))
 		var button := Button.new()
 		button.text = "Tend %d" % cost
 		button.custom_minimum_size = Vector2(110, 32)
@@ -1504,10 +1510,7 @@ func _fill_place() -> void:
 		for i in range(awakened.size()):
 			if int(awakened[i]) <= 0:
 				continue
-			var pet := Label.new()
-			pet.text = str(Game.creatures[i]["name"])
-			pet.add_theme_font_size_override("font_size", 20)
-			place_body.add_child(pet)
+			place_body.add_child(_name_node(str(Game.creatures[i]["name"]), int(Game.creatures[i]["rarity"]), 20))
 			shown += 1
 			if shown >= 24:
 				break
@@ -1587,10 +1590,7 @@ func _fill_desk(index: int) -> void:
 		if Game._worker_slot(i) >= 0:
 			continue
 		var line := HBoxContainer.new()
-		var label := Label.new()
-		label.text = str(Game.creatures[i]["name"])
-		label.custom_minimum_size = Vector2(240, 36)
-		line.add_child(label)
+		line.add_child(_name_node(str(Game.creatures[i]["name"]), int(Game.creatures[i]["rarity"]), 16))
 		var pick := Button.new()
 		pick.text = "Assign"
 		pick.custom_minimum_size = Vector2(120, 36)
@@ -1631,6 +1631,7 @@ func _fill_workers() -> void:
 			var pet_id: int = Game.hall_worker(i)
 			if pet_id >= 0 and pet_id < Game.creatures.size():
 				seat.text = str(Game.creatures[pet_id]["name"]).substr(0, 10)
+				_paint_name(seat, int(Game.creatures[pet_id]["rarity"]))
 			else:
 				seat.text = "Empty"
 			seat.pressed.connect(Game.use_slot.bind(i))
@@ -1649,10 +1650,7 @@ func _fill_workers() -> void:
 			continue
 		var creature: Dictionary = Game.creatures[i]
 		var line := HBoxContainer.new()
-		var label := Label.new()
-		label.text = str(creature["name"])
-		label.custom_minimum_size = Vector2(620, 40)
-		line.add_child(label)
+		line.add_child(_name_node(str(creature["name"]), int(creature["rarity"]), 16))
 		var pick := Button.new()
 		pick.text = "Chosen" if Game.hall_pick == i else "Choose"
 		pick.custom_minimum_size = Vector2(140, 40)
@@ -1697,11 +1695,13 @@ func _fill_train() -> void:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 8)
 		row.add_child(line)
-		var label := Label.new()
-		label.text = "%s   Lv %d" % [str(creature["name"]).substr(0, 14), Game.pet_level(pet_id)]
-		label.custom_minimum_size = Vector2(190, 36)
-		label.add_theme_font_size_override("font_size", 16)
-		line.add_child(label)
+		line.add_child(_name_node(str(creature["name"]).substr(0, 14), int(creature["rarity"]), 16))
+		var lv := Label.new()
+		lv.text = "Lv %d" % Game.pet_level(pet_id)
+		lv.custom_minimum_size = Vector2(52, 36)
+		lv.add_theme_font_size_override("font_size", 16)
+		lv.add_theme_color_override("font_color", Color("f4efe2"))
+		line.add_child(lv)
 		var bar_box := Control.new()
 		bar_box.custom_minimum_size = Vector2(100, 36)
 		var back := ColorRect.new()
@@ -1760,30 +1760,44 @@ func _fill_arena() -> void:
 			continue
 		var creature: Dictionary = Game.creatures[pet_id]
 		var line := HBoxContainer.new()
-		var label := Label.new()
-		label.text = "%s  Lv %d" % [str(creature["name"]), Game.pet_level(pet_id)]
-		label.custom_minimum_size = Vector2(240, 40)
-		line.add_child(label)
+		line.add_child(_name_node(str(creature["name"]), int(creature["rarity"]), 16))
+		var lv := Label.new()
+		lv.text = "Lv %d" % Game.pet_level(pet_id)
+		lv.custom_minimum_size = Vector2(64, 40)
+		lv.add_theme_font_size_override("font_size", 16)
+		lv.add_theme_color_override("font_color", Color("f4efe2"))
+		line.add_child(lv)
 		var button := Button.new()
 		button.text = "Out" if picked.has(pet_id) else "Bring"
 		button.custom_minimum_size = Vector2(110, 40)
 		button.pressed.connect(Game.toggle_pick.bind(pet_id))
 		line.add_child(button)
 		arena_list.add_child(line)
-	var wood := Button.new()
-	wood.text = "Fight wooden dummy"
-	wood.custom_minimum_size = Vector2(400, 48)
-	wood.pressed.connect(Game.start_battle.bind(1))
-	arena_list.add_child(wood)
-	var hard := Button.new()
-	hard.text = "Fight reinforced dummy"
-	hard.custom_minimum_size = Vector2(400, 48)
-	hard.pressed.connect(Game.start_battle.bind(2))
-	arena_list.add_child(hard)
+	var mode_now := Game.pending_mode
+	for tier in range(1, 11):
+		var fight := Button.new()
+		var asked: int = Game.tier_level(tier)
+		var open: bool = Game.tier_unlocked(mode_now, tier)
+		var cleared: bool = mode_now == "active" or mode_now == "passive"
+		if cleared:
+			cleared = Game.clears_of(mode_now) >= tier
+		var mark := ""
+		if mode_now != "active" and mode_now != "passive":
+			mark = "  pick a mode"
+		elif not open:
+			mark = "  locked"
+		elif cleared:
+			mark = "  cleared"
+		fight.text = "%s   pets %d%s" % [Game.tier_name(tier), asked, mark]
+		fight.custom_minimum_size = Vector2(400, 40)
+		fight.add_theme_font_size_override("font_size", 14)
+		fight.disabled = not open
+		fight.pressed.connect(Game.start_battle.bind(tier))
+		arena_list.add_child(fight)
 	var tip := Label.new()
-	tip.text = "Active fights on these two dummies put a note in the middle. Tap or drag when the ring flashes green. Good timing raises damage dealt and lowers damage taken. A miss nicks every pet."
+	tip.text = "Active notes start white. Click when they turn green, yellow, or red. Later dummies use faster, smaller notes. Passive dummies do not hit back. Six pets of the asked level finish one in about five minutes. Three still win, slower. Win a dummy to open the next one in that mode."
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tip.custom_minimum_size = Vector2(380, 90)
+	tip.custom_minimum_size = Vector2(380, 120)
 	tip.add_theme_font_size_override("font_size", 15)
 	arena_list.add_child(tip)
 
@@ -1821,7 +1835,25 @@ func _refresh_now() -> void:
 			hall_up.text = "Up %d" % Game.building_cost_of(here)
 	deeds_panel.visible = playing and Game.scene_id == "hall" and not sheet
 	worker_panel.visible = playing and Game.scene_id == "hall" and Game.workers_open and not sheet
-	back_button.visible = false
+	var outing := playing and not sheet and (Game.scene_id == "mine" or Game.scene_id == "forest")
+	back_button.visible = playing and not sheet and (inside or outing)
+	back_button.text = "Back to farm"
+	if outing:
+		back_button.position = Vector2(960, 560)
+		back_button.size = Vector2(200, 52)
+	else:
+		back_button.position = Vector2(1000, 560)
+		back_button.size = Vector2(240, 52)
+	var road := ""
+	if Game.scene_id == "mine":
+		road = "arena"
+	elif Game.scene_id == "forest":
+		road = "portal"
+	road_button.visible = outing and road != "" and Game.place_open(road)
+	if road_button.visible:
+		road_button.text = "Arena" if road == "arena" else "Portal"
+		road_button.position = Vector2(760, 560)
+	side_button.visible = outing and Game.place_open("stair")
 	rail_button.visible = playing and Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 40 and not sheet
 	if rail_button.visible:
 		var level: int = int(Game.save.get("arena_rail", 0))
@@ -1998,10 +2030,12 @@ func _fill_runs() -> void:
 		if pet_id < 0 or pet_id >= Game.creatures.size():
 			continue
 		var pet_line := HBoxContainer.new()
-		var pet_label := Label.new()
-		pet_label.text = "%s  Lv %d" % [str(Game.creatures[pet_id]["name"]).substr(0, 16), Game.pet_level(pet_id)]
-		pet_label.custom_minimum_size = Vector2(250, 32)
-		pet_line.add_child(pet_label)
+		pet_line.add_child(_name_node(str(Game.creatures[pet_id]["name"]).substr(0, 16), int(Game.creatures[pet_id]["rarity"]), 15))
+		var pet_lv := Label.new()
+		pet_lv.text = "Lv %d" % Game.pet_level(pet_id)
+		pet_lv.custom_minimum_size = Vector2(56, 32)
+		pet_lv.add_theme_font_size_override("font_size", 14)
+		pet_line.add_child(pet_lv)
 		var send := Button.new()
 		send.text = "Out" if chosen.has(pet_id) else "Send"
 		send.custom_minimum_size = Vector2(90, 32)
@@ -2162,4 +2196,120 @@ func _track_run_timer() -> void:
 	var left: int = Game.run_left(place)
 	var run: Dictionary = Game.run_of(place)
 	run_timer.text = "Out on level %d    %d:%02d" % [int(run.get("level", 1)), int(left / 60), left % 60]
+
+func _leave_road() -> void:
+	if Game.scene_id == "mine":
+		Game.go("arena")
+	elif Game.scene_id == "forest":
+		Game.go("portal")
+
+func _rarity_color(rarity: int, index: int) -> Color:
+	if rarity == 0:
+		return Color("9a9a9a")
+	if rarity == 1:
+		return Color("f7f7f4")
+	if rarity == 2:
+		return Color("3cba4c")
+	if rarity == 3:
+		return Color("3d7ed6")
+	if rarity == 4:
+		return Color("a24ad4")
+	if rarity == 5:
+		return Color("e67a22")
+	if rarity == 6:
+		return Color("ff4f9a")
+	if rarity == 7:
+		return Color("141414")
+	if rarity == 8:
+		return Color("d9dde4")
+	if rarity == 9:
+		return Color("f0c14a")
+	if rarity == 10:
+		var rainbow: Array[Color] = [
+			Color("e23b3b"), Color("e67a22"), Color("f0d056"), Color("3cba4c"),
+			Color("3d7ed6"), Color("6a4ad4"), Color("e25aa8"),
+		]
+		return rainbow[index % rainbow.size()]
+	return Color("f4efe2")
+
+func _paint_name(label: Control, rarity: int) -> void:
+	label.add_theme_color_override("font_color", _rarity_color(rarity, 0))
+	if rarity == 7:
+		label.add_theme_color_override("font_outline_color", Color("f4efe2"))
+		label.add_theme_constant_override("outline_size", 3)
+
+func _plain_label(text: String, size: int, color: Color, outline: bool) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	if outline:
+		label.add_theme_color_override("font_outline_color", Color("f4efe2"))
+		label.add_theme_constant_override("outline_size", 3)
+	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	label.custom_minimum_size = Vector2(width + 2.0, float(size) + 6.0)
+	return label
+
+func _split_char(ch: String, size: int, top_color: Color, bottom_color: Color) -> Control:
+	var width := ThemeDB.fallback_font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var height := float(size) + 4.0
+	var cell := Control.new()
+	cell.custom_minimum_size = Vector2(maxf(width, 1.0), height)
+	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top := Control.new()
+	top.clip_contents = true
+	top.position = Vector2.ZERO
+	top.size = Vector2(width + 2.0, height * 0.5)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top_label := _plain_label(ch, size, top_color, false)
+	top_label.position = Vector2.ZERO
+	top.add_child(top_label)
+	var bottom := Control.new()
+	bottom.clip_contents = true
+	bottom.position = Vector2(0, height * 0.5)
+	bottom.size = Vector2(width + 2.0, height * 0.5)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bottom_label := _plain_label(ch, size, bottom_color, false)
+	bottom_label.position = Vector2(0, -height * 0.5)
+	bottom.add_child(bottom_label)
+	cell.add_child(top)
+	cell.add_child(bottom)
+	return cell
+
+func _name_node(text: String, rarity: int, size: int) -> Control:
+	if rarity == 6 or rarity == 8 or rarity == 10:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 0)
+		var top := Color("ff4f9a") if rarity == 6 else Color("d9dde4")
+		var bottom := Color("141414") if rarity == 6 else Color("e2b43a")
+		for i in text.length():
+			var ch := text.substr(i, 1)
+			if rarity == 10:
+				row.add_child(_plain_label(ch, size, _rarity_color(10, i), false))
+			else:
+				row.add_child(_split_char(ch, size, top, bottom))
+		return row
+	return _plain_label(text, size, _rarity_color(rarity, 0), rarity == 7)
+
+func _draw_rarity_text(pos: Vector2, text: String, rarity: int, size: int) -> void:
+	var font := ThemeDB.fallback_font
+	if rarity == 7:
+		draw_string(font, pos + Vector2(1, 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color("f4efe2"))
+	if rarity != 6 and rarity != 8 and rarity != 10:
+		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, _rarity_color(rarity, 0))
+		return
+	var x := pos.x
+	for i in text.length():
+		var ch := text.substr(i, 1)
+		if rarity == 10:
+			draw_string(font, Vector2(x, pos.y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, _rarity_color(10, i))
+		else:
+			var bottom := Color("141414") if rarity == 6 else Color("e2b43a")
+			var top := Color("ff4f9a") if rarity == 6 else Color("d9dde4")
+			draw_string(font, Vector2(x, pos.y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, bottom)
+			draw_string(font, Vector2(x, pos.y - float(size) * 0.42), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size, top)
+		x += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
 
