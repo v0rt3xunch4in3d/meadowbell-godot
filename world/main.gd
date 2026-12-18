@@ -201,7 +201,7 @@ func _fill_deeds() -> void:
 		row.add_child(label)
 		if earned and not claimed:
 			var button := Button.new()
-			var reward := 20 if deed["id"] == "first" else max(2, int(deed["dust"]))
+			var reward: int = 20 if str(deed["id"]) == "first" else maxi(2, int(deed["dust"]))
 			button.text = "Claim %d" % reward
 			button.pressed.connect(Game.claim.bind(str(deed["id"])))
 			row.add_child(button)

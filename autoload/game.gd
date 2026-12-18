@@ -33,7 +33,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if data.is_empty():
 		return
-	toast_left = max(0.0, toast_left - delta)
+	toast_left = maxf(0.0, toast_left - delta)
 	if scene_id == "field":
 		_move_animals(delta)
 		spawn_acc += delta
@@ -151,8 +151,8 @@ func buy_building(index: int) -> void:
 	save["treats"] = int(save["treats"]) - cost
 	levels[index] = level + 1
 	var building: Dictionary = buildings[index]
-	var built := "%s is built." % building["name"]
-	var raised := "%s is raised." % building["name"]
+	var built: String = "%s is built." % building["name"]
+	var raised: String = "%s is raised." % building["name"]
 	tell(built if level == 0 else raised)
 	if not save["achievements"].has("built"):
 		_grant("built")
@@ -185,7 +185,7 @@ func tend(pet_id: int) -> void:
 	care[pet_id] = int(care[pet_id]) + 1
 	if int(care[pet_id]) >= int(data["care_needs"][rarity]):
 		var opening := int(save["tutorial_step"]) == 4 and _awakened_count() == 0
-		var seconds := 0 if opening else _care_seconds(rarity, spa)
+		var seconds: int = 0 if opening else _care_seconds(rarity, spa)
 		if seconds <= 0:
 			_finish_awaken(pet_id)
 			if opening:
@@ -332,7 +332,7 @@ func _zeros(n: int) -> Array:
 	return out
 
 func _spawn_tick() -> void:
-	var cap := 3 if _awakened_count() < 1 else mini(12, 5 + _awakened_count())
+	var cap: int = 3 if _awakened_count() < 1 else mini(12, 5 + _awakened_count())
 	var count := 0
 	for animal in alive:
 		if animal["alive"]:
@@ -340,7 +340,7 @@ func _spawn_tick() -> void:
 	if count >= cap:
 		return
 	# Quiet early grass. Five tufts, a small chance each second.
-	var chance := 0.08 if _awakened_count() < 1 else 0.16
+	var chance: float = 0.08 if _awakened_count() < 1 else 0.16
 	for i in range(5):
 		if count >= cap:
 			return
@@ -552,13 +552,13 @@ func _care_cost(rarity: int, spa: int) -> int:
 	var discount := 0
 	if spa >= 3:
 		discount = mini(2, spa - 2)
-	return max(1, base - discount)
+	return maxi(1, base - discount)
 
 func _care_seconds(rarity: int, spa: int) -> int:
-	var step := clampf(float(rarity) / 10.0, 0.0, 1.0)
-	var base := int(round(10.0 + step * 590.0))
-	var cut := 0.0 if spa <= 1 else min(0.45, float(spa - 1) * 0.1)
-	return max(8, int(round(float(base) * (1.0 - cut))))
+	var step: float = clampf(float(rarity) / 10.0, 0.0, 1.0)
+	var base: int = int(round(10.0 + step * 590.0))
+	var cut: float = 0.0 if spa <= 1 else minf(0.45, float(spa - 1) * 0.1)
+	return maxi(8, int(round(float(base) * (1.0 - cut))))
 
 func _building_cost(index: int, level: int) -> int:
 	var building: Dictionary = data["buildings"][index]
