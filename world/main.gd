@@ -195,8 +195,15 @@ func _draw_farm() -> void:
 			continue
 		var built: bool = int(Game.save["buildings"][i]) > 0
 		_draw_pixel_building(i, rect, built)
+		var level: int = int(Game.save["buildings"][i])
 		var building: Dictionary = buildings[i]
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, rect.size.y - 6), "%s %d" % [str(building["short"]), int(Game.save["buildings"][i])], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2118"))
+		if level <= 0:
+			draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, rect.size.y - 8), "Build %d" % Game.building_cost_of(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2118"))
+		else:
+			draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, rect.size.y - 8), "%s %d" % [str(building["short"]), level], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2118"))
+			var badge: Rect2 = Game.upgrade_badge(i)
+			draw_rect(badge, Color(0.16, 0.12, 0.08, 0.9))
+			draw_string(ThemeDB.fallback_font, badge.position + Vector2(6, 20), "Up %d" % Game.building_cost_of(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("f4efe2"))
 
 func _draw_pixel_building(index: int, rect: Rect2, built: bool) -> void:
 	var p := rect.position
@@ -440,16 +447,15 @@ func _build_ui() -> void:
 	toast_label = _label(Vector2(16, 600), 700, 24)
 	deeds_button = _button("Deeds", Vector2(40, 640), Vector2(180, 52), _toggle_deeds)
 	hall_level = _label(Vector2(1040, 66), 90, 18)
-	hall_up = _button("Up", Vector2(1130, 62), Vector2(130, 36), func() -> void: Game.buy_building(0))
+	hall_up = _button("Up", Vector2(1130, 62), Vector2(130, 36), _upgrade_open_building)
 	hall_up.add_theme_font_size_override("font_size", 16)
 	worker_panel = _panel(Vector2(150, 150), Vector2(960, 470))
 	worker_list = _list_in(worker_panel, "Hall workers")
-	_button("Buildings", Vector2(1060, 648), Vector2(190, 56), _toggle_buildings)
 	deeds_panel = _panel(Vector2(40, 90), Vector2(820, 540))
 	buildings_panel = _panel(Vector2(360, 90), Vector2(860, 540))
 	deed_list = _list_in(deeds_panel, "Deeds")
 	building_list = _list_in(buildings_panel, "Buildings")
-	intro_panel = _card(Vector2(180, 140), Vector2(920, 400), "The field", "Animals step out of the grass. The farm is already open to the north, and the Town Hall is already built. Catch an animal, then open Deeds inside the hall. After that, buy the Health Spa and care for them there.", "Okay", Game.dismiss_intro)
+	intro_panel = _card(Vector2(180, 140), Vector2(920, 400), "The field", "Animals step out of the grass. The farm is already open to the north, and the Town Hall is already built. Catch an animal, then open Deeds inside the hall. After that, click the Health Spa on the farm to build it.", "Okay", Game.dismiss_intro)
 	note_panel = _card(Vector2(180, 160), Vector2(920, 360), "The meadow is open", "The field and the farm stay open. Click a building to go inside. The garden, training, arena, and portal open from the edges of the farm as you go. The other places are still locked on purpose.", "Explore", Game.finish_opening_note)
 	spa_panel = _panel(Vector2(24, 78), Vector2(520, 540))
 	spa_list = _list_in(spa_panel, "Kittens to treat")
@@ -618,6 +624,11 @@ func _box_style(fill: Color) -> StyleBoxFlat:
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	return style
+
+func _upgrade_open_building() -> void:
+	var index: int = _building_index(Game.scene_id)
+	if index >= 0:
+		Game.buy_building(index)
 
 func _toggle_deeds() -> void:
 	deeds_panel.visible = not deeds_panel.visible
@@ -970,15 +981,15 @@ func _refresh_now() -> void:
 		buildings_panel.visible = false
 	var inside: bool = Game._is_building(Game.scene_id)
 	deeds_button.visible = playing and Game.scene_id == "hall"
-	var in_hall: bool = playing and Game.scene_id == "hall"
-	hall_level.visible = in_hall
-	hall_up.visible = in_hall and int(Game.save["buildings"][0]) < Game._building_cap(0)
-	if in_hall:
-		var hall_lv: int = int(Game.save["buildings"][0])
-		hall_level.text = "Lv %d" % hall_lv
+	var here: int = _building_index(Game.scene_id)
+	var in_place: bool = playing and here >= 0
+	hall_level.visible = in_place
+	hall_up.visible = in_place and int(Game.save["buildings"][here]) < Game._building_cap(here)
+	if in_place:
+		hall_level.text = "Lv %d" % int(Game.save["buildings"][here])
 		if hall_up.visible:
-			hall_up.text = "Up %d" % Game.building_cost_of(0)
-	worker_panel.visible = in_hall and Game.workers_open
+			hall_up.text = "Up %d" % Game.building_cost_of(here)
+	worker_panel.visible = playing and Game.scene_id == "hall" and Game.workers_open
 	back_button.visible = false
 	rail_button.visible = playing and Game.scene_id == "arena" and int(Game.save.get("arena_rail", 0)) < 40
 	if rail_button.visible:

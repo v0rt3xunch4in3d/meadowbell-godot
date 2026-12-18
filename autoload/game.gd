@@ -89,12 +89,16 @@ func click_world(pos: Vector2) -> void:
 	elif scene_id == "farm":
 		var building: int = _building_at(pos)
 		if building >= 0:
-			go(str(data["buildings"][building]["id"]))
+			_touch_building(building, pos)
 	elif scene_id == "portal":
 		if pos.distance_to(Vector2(280, 320)) < 120.0:
 			tell("The portal is quiet. It will take a charge later.")
 		elif pos.distance_to(Vector2(640, 320)) < 140.0:
-			go("chamber")
+			var chamber: int = _building_index("chamber")
+			if chamber >= 0 and int(save["buildings"][chamber]) <= 0:
+				buy_building(chamber)
+			else:
+				go("chamber")
 		elif pos.distance_to(Vector2(1000, 320)) < 120.0:
 			tell("This pad is waiting for a later mechanic.")
 	elif scene_id == "garden":
@@ -180,6 +184,7 @@ func buy_building(index: int) -> void:
 	var levels: Array = save["buildings"]
 	var level := int(levels[index])
 	if level >= _building_cap(index):
+		tell("Already as high as it goes.")
 		return
 	var block := _raise_block(index, level)
 	if block != "":
@@ -299,7 +304,7 @@ func hint() -> String:
 	if step == 2:
 		return "The farm is north. The Town Hall is already built. Open Deeds inside it and claim First bell."
 	if step == 3:
-		return "Open Buildings and buy the Health Spa. The Town Hall is already yours."
+		return "On the farm, click the Health Spa to build it."
 	if step == 4:
 		return "On the farm, click the Health Spa. Then click a kitten to put them in a bed."
 	if step == 5:
@@ -816,6 +821,26 @@ func building_rect(index: int) -> Rect2:
 	if index < 0 or index >= rects.size():
 		return Rect2()
 	return rects[index]
+
+func _touch_building(index: int, pos: Vector2) -> void:
+	if index < 0 or index >= save["buildings"].size():
+		return
+	var level: int = int(save["buildings"][index])
+	if level <= 0 or upgrade_badge(index).has_point(pos):
+		buy_building(index)
+		return
+	go(str(data["buildings"][index]["id"]))
+
+func upgrade_badge(index: int) -> Rect2:
+	var rect: Rect2 = building_rect(index)
+	return Rect2(rect.position + Vector2(rect.size.x - 86.0, 0.0), Vector2(86.0, 30.0))
+
+func _building_index(id: String) -> int:
+	var buildings: Array = data["buildings"]
+	for i in range(buildings.size()):
+		if str(buildings[i]["id"]) == id:
+			return i
+	return -1
 
 func place_open(id: String) -> bool:
 	if id == "field" or id == "farm" or id == "hall":
