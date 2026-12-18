@@ -1062,7 +1062,7 @@ func _sync_build_buttons() -> void:
 			continue
 		button.position = rect.position
 		button.size = rect.size
-		button.text = "Build %s : %d treats" % [str(buildings[i]["name"]), Game.building_cost_of(i)]
+		button.text = "%s\n%d treats" % [str(buildings[i]["name"]), Game.building_cost_of(i)]
 
 func _chat_advance() -> void:
 	var step: int = int(Game.save.get("tutorial_step", 0))

@@ -1328,12 +1328,12 @@ func _tuft_pos(index: int) -> Vector2:
 
 func building_rect(index: int) -> Rect2:
 	var rects: Array[Rect2] = [
-		Rect2(560, 268, 180, 120),
-		Rect2(24, 208, 150, 80),
-		Rect2(1090, 208, 160, 80),
-		Rect2(24, 420, 150, 80),
-		Rect2(250, 440, 160, 80),
-		Rect2(1040, 420, 160, 80),
+		Rect2(530, 300, 180, 130),
+		Rect2(250, 145, 150, 86),
+		Rect2(770, 165, 150, 86),
+		Rect2(200, 310, 150, 86),
+		Rect2(890, 345, 160, 90),
+		Rect2(280, 470, 150, 86),
 	]
 	if index < 0 or index >= rects.size():
 		return Rect2()
@@ -1344,6 +1344,7 @@ func _touch_building(index: int, pos: Vector2) -> void:
 		return
 	var level: int = int(save["buildings"][index])
 	if level <= 0:
+		buy_building(index)
 		return
 	if upgrade_badge(index).has_point(pos):
 		buy_building(index)
