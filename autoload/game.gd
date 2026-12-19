@@ -193,6 +193,7 @@ func claim(deed_id: String) -> void:
 	save["treats"] = int(save["treats"]) + treats
 	if int(save["tutorial_step"]) == 2 and deed_id == "first":
 		save["tutorial_step"] = 3
+	_pay_crew("hall", 2)
 	tell("World Atlas, %s: +%d treats, +%d stardust." % [deed["name"], treats, int(deed["dust"])])
 	changed.emit()
 	write_save()
@@ -712,6 +713,10 @@ func _fresh_save() -> Dictionary:
 		"guide_now": "",
 		"seeds": {"tomato": 0, "corn": 0},
 		"active_seed": "",
+		"garden_level": 0,
+		"plants_done": 0,
+		"snack": {},
+		"staff": {},
 		"runs": {"mine": _blank_run(), "forest": _blank_run()},
 		"mine_best": 0,
 		"forest_best": 0,
@@ -944,6 +949,7 @@ func _apply_catch(id: int) -> bool:
 	if int(save["total_catches"]) >= 100:
 		_grant("catches100")
 	_try_join_party(id)
+	_pay_crew("field", 2)
 	return duplicate
 
 func _grant(deed_id: String) -> void:
@@ -973,6 +979,7 @@ func _finish_awaken(id: int) -> void:
 	if _awakened_count() >= 5:
 		_grant("awaken5")
 	tell("%s feels much better now" % str(creatures[id]["name"]))
+	_pay_crew("spa", 3)
 	_come_home(id)
 
 func _release_rested() -> void:
@@ -1154,13 +1161,10 @@ func paper_rect() -> Rect2:
 	return Rect2(545, 300, 190, 120)
 
 func hall_slot_count() -> int:
-	var level: int = int(save["buildings"][0])
-	return mini(10, 1 + int(level / 20))
+	return staff_slots("hall")
 
 func hall_worker(slot: int) -> int:
-	if slot < 0 or slot >= 10:
-		return -1
-	return int(save["hall_workers"][slot])
+	return staff_pet("hall", slot)
 
 func pick_worker(pet_id: int) -> void:
 	if pet_id < 0 or pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
@@ -1172,117 +1176,50 @@ func pick_worker(pet_id: int) -> void:
 	changed.emit()
 
 func use_slot(slot: int) -> void:
-	if slot < 0 or slot >= hall_slot_count():
-		tell("That desk opens at Town Hall %d." % (slot * 20))
-		return
-	var crew: Array = save["hall_workers"]
-	if int(crew[slot]) >= 0:
-		var leaving := int(crew[slot])
-		crew[slot] = -1
-		tell("They leave the desk.")
-		_try_join_party(leaving)
-		changed.emit()
-		write_save()
-		return
-	if hall_pick < 0:
-		tell("Choose an awakened pet below first.")
-		return
-	var posted: int = _worker_slot(hall_pick)
-	if posted >= 0:
-		hall_pick = -1
-		tell("That pet is already working.")
-		return
-	var busy_text := job_of(hall_pick)
-	if busy_text != "":
-		tell("%s is %s." % [str(creatures[hall_pick]["name"]), busy_text])
-		hall_pick = -1
-		return
-	_take_from_party(hall_pick)
-	crew[slot] = hall_pick
-	hall_pick = -1
-	_fill_party_gaps()
-	tell("%s takes the desk." % str(creatures[int(crew[slot])]["name"]))
-	changed.emit()
-	write_save()
+	if staff_pet("hall", slot) >= 0:
+		assign_staff("hall", slot, -1)
+	else:
+		assign_staff("hall", slot, hall_pick)
 
 func hall_bonus() -> int:
-	if not save.has("hall_workers") or typeof(save["hall_workers"]) != TYPE_ARRAY:
-		return 0
 	var extra := 0
-	var crew: Array = save["hall_workers"]
-	var open: int = hall_slot_count()
-	for i in range(mini(open, crew.size())):
-		var pet_id: int = int(crew[i])
+	var open: int = staff_slots("hall")
+	var row: Array = _staff_row("hall")
+	for i in range(open):
+		var pet_id: int = int(row[i])
 		if pet_id < 0 or pet_id >= creatures.size():
 			continue
-		extra += 1 + int(creatures[pet_id]["rarity"])
+		var share: int = 1 + int(creatures[pet_id]["rarity"])
+		if i > 0:
+			share = maxi(1, int(round(float(share) * 0.5)))
+		extra += share
 	return extra
 
 func _worker_slot(pet_id: int) -> int:
-	var crew: Array = save["hall_workers"]
-	for i in range(hall_slot_count()):
-		if int(crew[i]) == pet_id:
-			return i
-	if typeof(save.get("crews")) == TYPE_DICTIONARY:
-		var crews: Dictionary = save["crews"]
-		for key in crews.keys():
-			var row: Variant = crews[key]
-			if typeof(row) != TYPE_ARRAY:
-				continue
-			for pet in row:
-				if int(pet) == pet_id:
-					return 100 + int(key)
-	return -1
+	var posted := _staff_find(pet_id)
+	if posted.is_empty():
+		return -1
+	if int(posted.get("slot", 0)) == 0:
+		return 0
+	return 100 + int(posted.get("slot", 0))
 
 func desk_pet(index: int) -> int:
-	var row: Array = _desk_row(index)
-	if row.is_empty():
+	var place := _place_for_building(index)
+	if place == "":
 		return -1
-	return int(row[0])
+	return staff_pet(place, 0)
 
 func assign_desk(index: int, pet_id: int) -> void:
-	if index < 0 or index >= save["buildings"].size() or int(save["buildings"][index]) < 1:
-		tell("Build this place before anyone can work here.")
+	var place := _place_for_building(index)
+	if place == "":
 		return
-	var row: Array = _desk_row(index)
-	if pet_id < 0:
-		var leaving := int(row[0])
-		row[0] = -1
-		save["crews"][str(index)] = row
-		tell("The desk is empty.")
-		if leaving >= 0:
-			_try_join_party(leaving)
-		changed.emit()
-		write_save()
-		return
-	if pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
-		return
-	var posted: int = _worker_slot(pet_id)
-	if posted >= 0 and posted != 100 + index:
-		tell("That pet is already working.")
-		return
-	var busy_text := job_of(pet_id)
-	if busy_text != "" and posted < 0:
-		tell("%s is %s." % [str(creatures[pet_id]["name"]), busy_text])
-		return
-	_take_from_party(pet_id)
-	row[0] = pet_id
-	save["crews"][str(index)] = row
-	_fill_party_gaps()
-	tell("%s takes the desk." % str(creatures[pet_id]["name"]))
-	changed.emit()
-	write_save()
+	assign_staff(place, 0, pet_id)
 
 func _desk_row(index: int) -> Array:
-	if typeof(save.get("crews")) != TYPE_DICTIONARY:
-		save["crews"] = {}
-	var crews: Dictionary = save["crews"]
-	var key := str(index)
-	var row: Variant = crews.get(key, [])
-	if typeof(row) != TYPE_ARRAY or (row as Array).size() < 1:
-		row = [-1]
-		crews[key] = row
-	return row
+	var place := _place_for_building(index)
+	if place == "":
+		return [-1]
+	return _staff_row(place)
 
 func travel_line() -> String:
 	var ids: Array = _travel_pets()
@@ -1305,6 +1242,7 @@ func feed_portal() -> void:
 		return
 	save["treats"] = int(save["treats"]) - 5
 	save["portal_until"] = Time.get_unix_time_from_system() + 120.0
+	_pay_crew("portal", 2)
 	tell("The meadow turns brisk for 2 minutes.")
 	changed.emit()
 	write_save()
@@ -1428,6 +1366,7 @@ func collect_chest() -> void:
 		tell("The chest is still filling.")
 		return
 	save["field_paid"] = Time.get_unix_time_from_system()
+	_pay_crew("tomorrow", 2)
 	tell("Chest: %s" % ", ".join(bits))
 	changed.emit()
 	write_save()
@@ -1591,6 +1530,15 @@ func _heal_field() -> void:
 		save["atlas_notes"] = []
 	if typeof(save.get("chase")) != TYPE_DICTIONARY:
 		save["chase"] = {}
+	if not save.has("garden_level"):
+		save["garden_level"] = 8 if int(save.get("garden_plots", 1)) >= 2 else 0
+	if not save.has("plants_done"):
+		save["plants_done"] = 1 if save["achievements"].has("garden") else 0
+	if typeof(save.get("snack")) != TYPE_DICTIONARY:
+		save["snack"] = {}
+	_ensure_seed_bag()
+	_ensure_crop_slots()
+	_migrate_staff()
 	_heal_roster()
 	_fill_party_gaps()
 	_sync_train_ids()
@@ -1648,7 +1596,11 @@ func job_of(pet_id: int) -> String:
 		return ""
 	_sync_train_ids()
 	if _worker_slot(pet_id) >= 0:
-		return "working" if _worker_slot(pet_id) >= 100 else "at a hall desk"
+		var posted := _staff_find(pet_id)
+		var title := place_title(str(posted.get("place", "hall")))
+		if int(posted.get("slot", 0)) == 0:
+			return "supervising the %s" % title
+		return "working at the %s" % title
 	if save.has("rest_until") and pet_id < save["rest_until"].size() and float(save["rest_until"][pet_id]) > Time.get_unix_time_from_system():
 		return "resting"
 	if train_ids.has(pet_id):
@@ -2179,6 +2131,7 @@ func _pay_drill(drill: Dictionary) -> void:
 	else:
 		_remember("%s finished training. +%d XP, +%d treats." % [pet_name, xp, treats])
 	_come_home(pet_id)
+	_pay_crew("train", 3)
 
 func _train_rate(id: int) -> float:
 	var rarity := 0
@@ -2201,25 +2154,366 @@ func _tick_outing(delta: float) -> void:
 		tell("A mote of stardust. The stair is only whispering.")
 	else:
 		tell("The stair is quiet. It pays almost nothing until a pet has trained.")
-	_grant_group(_travel_pets(), 3)
+	var bite := _pull_snack()
+	var bonus := int(bite.get("grit", 0))
+	if str(bite.get("name", "")) != "":
+		if bonus > 0:
+			save["stardust"] = int(save.get("stardust", 0)) + 1
+		tell("%s was shared on the stair." % str(bite["name"]))
+	_grant_group(_travel_pets(), 3 + bonus)
+	_pay_crew("altar", 2)
 
-func grow_seconds() -> int:
-	var cut: int = int(save.get("grow_cut", 0))
+func _staff_places() -> Array:
+	return ["field", "garden", "hall", "smith", "shop", "altar", "spa", "tomorrow", "train", "arena", "portal", "mine", "forest"]
+
+func place_title(place: String) -> String:
+	match place:
+		"field":
+			return "field"
+		"garden":
+			return "garden"
+		"hall":
+			return "town hall"
+		"smith":
+			return "smith"
+		"shop":
+			return "shop"
+		"altar":
+			return "stairway"
+		"spa":
+			return "spa"
+		"tomorrow":
+			return "field of tomorrow"
+		"train":
+			return "training yard"
+		"arena":
+			return "arena"
+		"portal":
+			return "portal"
+		"mine":
+			return "mine"
+		"forest":
+			return "forest"
+		_:
+			return place
+
+func _place_for_building(index: int) -> String:
+	var names: Array = ["hall", "smith", "shop", "altar", "spa", "tomorrow", "portal"]
+	if index < 0 or index >= names.size():
+		return ""
+	return str(names[index])
+
+func _staff_map() -> Dictionary:
+	if typeof(save.get("staff")) != TYPE_DICTIONARY:
+		save["staff"] = {}
+	var staff: Dictionary = save["staff"]
+	for place in _staff_places():
+		var row: Variant = staff.get(place, [])
+		if typeof(row) == TYPE_ARRAY and (row as Array).size() >= 6:
+			continue
+		var fresh: Array = []
+		fresh.resize(6)
+		fresh.fill(-1)
+		if typeof(row) == TYPE_ARRAY:
+			for i in range(mini(6, (row as Array).size())):
+				fresh[i] = int((row as Array)[i])
+		staff[place] = fresh
+	return staff
+
+func _migrate_staff() -> void:
+	var staff := _staff_map()
+	if bool(save.get("staff_ready", false)):
+		return
+	if typeof(save.get("hall_workers")) == TYPE_ARRAY:
+		var hall: Array = staff["hall"]
+		var old: Array = save["hall_workers"]
+		for i in range(mini(6, old.size())):
+			var pet := int(old[i])
+			if pet >= 0 and _staff_find(pet).is_empty():
+				hall[i] = pet
+	var buildings := {"0": "hall", "1": "smith", "2": "shop", "3": "altar", "4": "spa", "5": "tomorrow", "6": "portal"}
+	if typeof(save.get("crews")) == TYPE_DICTIONARY:
+		var crews: Dictionary = save["crews"]
+		for key in buildings.keys():
+			var row: Variant = crews.get(key, [])
+			if typeof(row) != TYPE_ARRAY or (row as Array).is_empty():
+				continue
+			var pet := int((row as Array)[0])
+			if pet < 0 or not _staff_find(pet).is_empty():
+				continue
+			var dest: Array = staff[str(buildings[key])]
+			dest[0] = pet
+	save["staff_ready"] = true
+
+func _staff_row(place: String) -> Array:
+	return _staff_map()[place]
+
+func _staff_find(pet_id: int) -> Dictionary:
+	if pet_id < 0:
+		return {}
+	var staff := _staff_map()
+	for place in _staff_places():
+		var row: Array = staff[place]
+		for i in range(row.size()):
+			if int(row[i]) == pet_id:
+				return {"place": place, "slot": i}
+	return {}
+
+func place_level(place: String) -> int:
+	match place:
+		"field":
+			return field_rank("bushes")
+		"garden":
+			return garden_level()
+		"hall":
+			return _building_level(0)
+		"smith":
+			return _building_level(1)
+		"shop":
+			return _building_level(2)
+		"altar":
+			return _building_level(3)
+		"spa":
+			return _building_level(4)
+		"tomorrow":
+			return _building_level(5)
+		"train":
+			return yard_level()
+		"arena":
+			return clampi(int(save.get("arena_rail", 0)), 0, 100)
+		"portal":
+			return _building_level(6)
+		"mine":
+			return mini(100, int(save.get("mine_best", 0)) * 20)
+		"forest":
+			return mini(100, int(save.get("forest_best", 0)) * 20)
+		_:
+			return 0
+
+func staff_slots(place: String) -> int:
+	return mini(6, 1 + int(place_level(place) / 20))
+
+func staff_open_at(place: String, slot: int) -> String:
+	if slot <= 0:
+		return "open"
+	if place == "mine":
+		return "mine clear %d" % slot
+	if place == "forest":
+		return "forest clear %d" % slot
+	return "level %d" % (slot * 20)
+
+func staff_pet(place: String, slot: int) -> int:
+	var row: Array = _staff_row(place)
+	if slot < 0 or slot >= row.size():
+		return -1
+	return int(row[slot])
+
+func assign_staff(place: String, slot: int, pet_id: int) -> void:
+	if not _staff_places().has(place):
+		return
+	var open: int = staff_slots(place)
+	if slot < 0 or slot >= open:
+		tell("That desk opens at %s." % staff_open_at(place, slot))
+		return
+	var row: Array = _staff_row(place)
+	if pet_id < 0:
+		var leaving := int(row[slot])
+		row[slot] = -1
+		if leaving >= 0 and leaving < creatures.size():
+			tell("%s leaves the desk." % str(creatures[leaving]["name"]))
+			_try_join_party(leaving)
+		changed.emit()
+		write_save()
+		return
+	if pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
+		tell("Awaken them first.")
+		return
+	var posted := _staff_find(pet_id)
+	if not posted.is_empty():
+		tell("That pet is already working.")
+		return
+	var busy := job_of(pet_id)
+	if busy != "":
+		tell("%s is %s." % [str(creatures[pet_id]["name"]), busy])
+		return
+	_take_from_party(pet_id)
+	row[slot] = pet_id
+	if hall_pick == pet_id:
+		hall_pick = -1
+	_fill_party_gaps()
+	var role := "supervisor desk" if slot == 0 else "desk"
+	tell("%s takes the %s." % [str(creatures[pet_id]["name"]), role])
+	changed.emit()
+	write_save()
+
+func _pay_crew(place: String, amount: int) -> void:
+	if amount <= 0 or not _staff_places().has(place):
+		return
+	var row: Array = _staff_row(place)
+	var open: int = staff_slots(place)
+	for i in range(open):
+		var pet := int(row[i])
+		if pet < 0:
+			continue
+		var share := amount
+		if i > 0:
+			share = maxi(1, int(floor(float(amount) * 0.5)))
+		_grant_xp(pet, share)
+
+func _seed_rows() -> Array:
+	return [
+		{"id": "tomato", "name": "Tomato", "level": 0, "gold": 1, "secs": 75, "pay": 10, "snack": "Crisp Bite", "hp": 2, "atk": 0, "def": 0, "spd": 0, "grit": 0},
+		{"id": "wheat", "name": "Wheat", "level": 5, "gold": 2, "secs": 180, "pay": 20, "snack": "Warm Crumb", "hp": 0, "atk": 1, "def": 0, "spd": 0, "grit": 0},
+		{"id": "corn", "name": "Corn", "level": 12, "gold": 4, "secs": 360, "pay": 36, "snack": "Cob Chip", "hp": 2, "atk": 1, "def": 0, "spd": 0, "grit": 1},
+		{"id": "carrot", "name": "Carrot", "level": 22, "gold": 8, "secs": 720, "pay": 64, "snack": "Keen Nibble", "hp": 0, "atk": 1, "def": 0, "spd": 1, "grit": 1},
+		{"id": "berry", "name": "Berry", "level": 34, "gold": 16, "secs": 1500, "pay": 120, "snack": "Bright Berry", "hp": 4, "atk": 2, "def": 0, "spd": 0, "grit": 1},
+		{"id": "pumpkin", "name": "Pumpkin", "level": 48, "gold": 30, "secs": 2700, "pay": 200, "snack": "Hearty Slice", "hp": 6, "atk": 3, "def": 1, "spd": 0, "grit": 2},
+		{"id": "moonbloom", "name": "Moonbloom", "level": 64, "gold": 55, "secs": 5400, "pay": 360, "snack": "Moon Drop", "hp": 8, "atk": 4, "def": 1, "spd": 1, "grit": 2},
+		{"id": "starfruit", "name": "Starfruit", "level": 82, "gold": 90, "secs": 10800, "pay": 640, "snack": "Star Nibble", "hp": 12, "atk": 6, "def": 2, "spd": 1, "grit": 2},
+	]
+
+func seed_row(kind: String) -> Dictionary:
+	for row in _seed_rows():
+		if str(row["id"]) == kind or str(row["snack"]) == kind:
+			return row
+	return {}
+
+func garden_level() -> int:
+	return clampi(int(save.get("garden_level", 0)), 0, 100)
+
+func garden_cost(level: int) -> int:
+	return maxi(6, int(round(6.0 * pow(1.06, float(level)))))
+
+func plot_count() -> int:
+	return _plots_at(garden_level())
+
+func _plots_at(level: int) -> int:
+	if level >= 90:
+		return 8
+	if level >= 70:
+		return 6
+	if level >= 50:
+		return 5
+	if level >= 35:
+		return 4
+	if level >= 20:
+		return 3
+	if level >= 8:
+		return 2
+	return 1
+
+func _ensure_seed_bag() -> void:
+	if typeof(save.get("seeds")) != TYPE_DICTIONARY:
+		save["seeds"] = {}
+	var bag: Dictionary = save["seeds"]
+	for row in _seed_rows():
+		var kind := str(row["id"])
+		if not bag.has(kind):
+			bag[kind] = 0
+
+func _ensure_crop_slots() -> void:
+	if typeof(save.get("crops")) != TYPE_ARRAY:
+		save["crops"] = []
+	var crops: Array = save["crops"]
+	while crops.size() < 8:
+		crops.append({"seed": "", "ready": 0})
+
+func grow_time(kind: String) -> int:
+	if int(save.get("plants_done", 0)) <= 0:
+		return 10
+	var row := seed_row(kind)
+	var base := int(row.get("secs", 75)) if not row.is_empty() else 75
+	var garden_cut := minf(0.6, float(garden_level()) * 0.006)
 	var tomorrow := 0
 	if save["buildings"].size() > 5:
-		tomorrow = int(save["buildings"][5]) * 8
-	return maxi(10, 60 - cut - tomorrow)
+		tomorrow = int(save["buildings"][5])
+	var extra := minf(0.15, float(tomorrow) * 0.0015)
+	var flat: int = int(save.get("grow_cut", 0))
+	var secs := int(round(float(base) * (1.0 - garden_cut) * (1.0 - extra))) - flat
+	return maxi(12, secs)
+
+func grow_seconds() -> int:
+	return grow_time("tomato")
+
+func _snack_line(row: Dictionary) -> String:
+	var bits: PackedStringArray = PackedStringArray()
+	if int(row.get("hp", 0)) > 0:
+		bits.append("+%d hp" % int(row["hp"]))
+	if int(row.get("atk", 0)) > 0:
+		bits.append("+%d atk" % int(row["atk"]))
+	if int(row.get("def", 0)) > 0:
+		bits.append("+%d def" % int(row["def"]))
+	if int(row.get("spd", 0)) > 0:
+		bits.append("+%d spd" % int(row["spd"]))
+	if int(row.get("grit", 0)) > 0:
+		bits.append("+%d trip level" % int(row["grit"]))
+	if bits.is_empty():
+		return "a small bite"
+	return ", ".join(bits)
+
+func use_snack(index: int) -> void:
+	var bag: Array = save["bag"]
+	if index < 0 or index >= bag.size():
+		return
+	var row := seed_row(str(bag[index]))
+	if row.is_empty() or str(row.get("snack", "")) != str(bag[index]):
+		tell("That item stays in the bag.")
+		return
+	if str(save.get("snack", {}).get("name", "")) != "":
+		tell("A bite is already waiting for the next fight or trip.")
+		return
+	var name := str(bag[index])
+	bag.remove_at(index)
+	save["snack"] = {
+		"name": name,
+		"hp": int(row.get("hp", 0)),
+		"atk": int(row.get("atk", 0)),
+		"def": int(row.get("def", 0)),
+		"spd": int(row.get("spd", 0)),
+		"grit": int(row.get("grit", 0)),
+	}
+	tell("%s is ready. %s." % [name, _snack_line(row)])
+	changed.emit()
+	write_save()
+
+func _pull_snack() -> Dictionary:
+	var snack: Variant = save.get("snack", {})
+	if typeof(snack) != TYPE_DICTIONARY or str((snack as Dictionary).get("name", "")) == "":
+		return {}
+	save["snack"] = {}
+	return (snack as Dictionary).duplicate()
+
+func _bite_bonus(pet_id: int) -> Dictionary:
+	if not battle_running():
+		return {}
+	var battle: Dictionary = save["battle"]
+	var party: Array = battle["party"] if typeof(battle.get("party")) == TYPE_ARRAY else []
+	if not party.has(pet_id):
+		return {}
+	var bite: Variant = battle.get("bite", {})
+	if typeof(bite) != TYPE_DICTIONARY:
+		return {}
+	return bite
+
+func trip_level(pet_id: int, place: String) -> int:
+	var level := pet_level(pet_id)
+	var run: Dictionary = run_of(place)
+	var bite: Variant = run.get("bite", {})
+	if typeof(bite) == TYPE_DICTIONARY:
+		level += int((bite as Dictionary).get("grit", 0))
+	return level
 
 func add_grow_cut(amount: int) -> void:
 	save["grow_cut"] = int(save.get("grow_cut", 0)) + amount
 
 func plot_rect(index: int) -> Rect2:
-	var col: int = index % 2
-	var row: int = int(index / 2.0)
-	return Rect2(148.0 + float(col) * 200.0, 150.0 + float(row) * 210.0, 184.0, 188.0)
+	var col: int = index % 3
+	var row: int = int(index / 3.0)
+	return Rect2(24.0 + float(col) * 210.0, 96.0 + float(row) * 175.0, 196.0, 160.0)
 
 func tend_plot(index: int) -> void:
-	if index < 0 or index >= save["crops"].size():
+	if index < 0 or index >= plot_count() or index >= save["crops"].size():
+		tell("That plot is not open yet.")
 		return
 	var plot: Dictionary = save["crops"][index]
 	if typeof(plot) != TYPE_DICTIONARY:
@@ -2228,34 +2522,46 @@ func tend_plot(index: int) -> void:
 	var seed := str(plot.get("seed", ""))
 	if seed == "":
 		var armed := str(save.get("active_seed", ""))
+		var row := seed_row(armed)
 		var bag: Dictionary = save["seeds"]
-		if armed == "" or int(bag.get(armed, 0)) <= 0:
+		if row.is_empty() or garden_level() < int(row["level"]) or int(bag.get(armed, 0)) <= 0:
 			tell("Buy a seed, then choose it from the list.")
 			return
 		bag[armed] = int(bag[armed]) - 1
 		if int(bag[armed]) <= 0 and str(save.get("active_seed", "")) == armed:
 			save["active_seed"] = ""
 		plot["seed"] = armed
-		var grow: int = 120 if armed == "corn" else grow_seconds()
-		var fast := int(save.get("tutorial_step", 0)) >= 6 and rng.randf() < 0.1
+		var grow: int = grow_time(armed)
+		var fast := int(save.get("plants_done", 0)) > 0 and int(save.get("tutorial_step", 0)) >= 6 and rng.randf() < 0.1
 		plot["fast"] = fast
 		plot["show"] = now + float(grow)
 		plot["ready"] = now + float(grow if not fast else maxi(8, int(float(grow) * 0.4)))
-		tell("%s planted." % armed.capitalize())
+		save["plants_done"] = int(save.get("plants_done", 0)) + 1
+		tell("%s planted." % str(row["name"]))
 	elif float(plot.get("ready", 0)) <= now:
 		var grown := str(plot.get("seed", "tomato"))
-		var pay: int = 30 if grown == "corn" else 10
+		var row := seed_row(grown)
+		var pay: int = int(row.get("pay", 10)) if not row.is_empty() else 10
+		var tier := 0
+		for i in range(_seed_rows().size()):
+			if str(_seed_rows()[i]["id"]) == grown:
+				tier = i
+				break
 		var sprouted: bool = bool(plot.get("fast", false))
 		plot["seed"] = ""
 		plot["ready"] = 0
 		plot["show"] = 0
 		plot["fast"] = false
 		save["treats"] = int(save["treats"]) + pay
-		_grant_group(_free_awakened(2), 3)
+		_grant_group(_free_awakened(2), 3 + tier)
+		_pay_crew("garden", 2 + tier)
 		if sprouted:
 			tell("It sprouted fast. +%d treats." % pay)
 		else:
 			tell("Picked. +%d treats." % pay)
+		if not row.is_empty() and rng.randf() < 0.08 + float(tier) * 0.01:
+			save["bag"].append(str(row["snack"]))
+			tell("The %s left a %s." % [str(row["name"]).to_lower(), str(row["snack"])])
 		if not save["achievements"].has("garden"):
 			_grant("garden")
 	else:
@@ -2265,14 +2571,20 @@ func tend_plot(index: int) -> void:
 	write_save()
 
 func buy_seed(kind: String) -> void:
-	var cost: int = 5 if kind == "corn" else 1
+	var row := seed_row(kind)
+	if row.is_empty() or str(row.get("snack", "")) == kind:
+		return
+	if garden_level() < int(row["level"]):
+		tell("%s opens at garden %d." % [str(row["name"]), int(row["level"])])
+		return
+	var cost: int = int(row["gold"])
 	if int(save.get("gold", 0)) < cost:
 		tell("That seed costs %d gold." % cost)
 		return
 	save["gold"] = int(save["gold"]) - cost
 	var bag: Dictionary = save["seeds"]
 	bag[kind] = int(bag.get(kind, 0)) + 1
-	tell("Bought one %s seed." % kind)
+	tell("Bought one %s seed." % str(row["name"]))
 	changed.emit()
 	write_save()
 
@@ -2281,7 +2593,8 @@ func arm_seed(kind: String) -> void:
 		tell("You have none of those.")
 		return
 	save["active_seed"] = kind
-	tell("%s seed is in hand." % kind.capitalize())
+	var row := seed_row(kind)
+	tell("%s seed is in hand." % str(row.get("name", kind)))
 	changed.emit()
 
 func plot_label(index: int) -> String:
@@ -2294,13 +2607,38 @@ func plot_label(index: int) -> String:
 		var armed := str(save.get("active_seed", ""))
 		if armed == "":
 			return "Empty plot"
-		return "Plant\n%s" % armed
-	var name := str(plot.get("seed", "")).capitalize()
+		var row := seed_row(armed)
+		return "Plant\n%s" % str(row.get("name", armed))
+	var row := seed_row(str(plot.get("seed", "")))
+	var name := str(row.get("name", plot.get("seed", "")))
 	var shown := float(plot.get("show", plot.get("ready", 0)))
 	var left: int = int(ceil(shown - Time.get_unix_time_from_system()))
 	if left > 0:
 		return "%s\n%d:%02d" % [name, left / 60, left % 60]
 	return "%s\nReady" % name
+
+func upgrade_garden() -> void:
+	var level := garden_level()
+	if level >= 100:
+		tell("The garden is as fine as it gets.")
+		return
+	var cost := garden_cost(level)
+	if int(save["treats"]) < cost:
+		tell("Raising the garden needs %d treats." % cost)
+		return
+	save["treats"] = int(save["treats"]) - cost
+	save["garden_level"] = level + 1
+	var nxt: int = level + 1
+	var note := "Garden %d. Plots %d." % [nxt, _plots_at(nxt)]
+	for row in _seed_rows():
+		if int(row["level"]) == nxt:
+			note += " %s seeds are in." % str(row["name"])
+			break
+	if _plots_at(nxt) > _plots_at(level):
+		note += " A new plot is open."
+	tell(note)
+	changed.emit()
+	write_save()
 
 func _blank_run() -> Dictionary:
 	return {"level": 0, "until": 0.0, "pets": [], "ready": false}
@@ -2369,12 +2707,17 @@ func start_run(place: String, level: int) -> void:
 	run["level"] = level
 	run["until"] = Time.get_unix_time_from_system() + float(challenge_time(level))
 	run["ready"] = false
+	var bite := _pull_snack()
+	run["bite"] = bite
 	for id in pets:
 		_take_from_party(int(id))
 	_fill_party_gaps()
 	if place == "mine":
 		save["mine_trips"] = int(save.get("mine_trips", 0)) + 1
-	tell("They head out. %d:%02d." % [challenge_time(level) / 60, challenge_time(level) % 60])
+	var line := "They head out. %d:%02d." % [challenge_time(level) / 60, challenge_time(level) % 60]
+	if str(bite.get("name", "")) != "":
+		line += " %s is shared." % str(bite["name"])
+	tell(line)
 	changed.emit()
 	write_save()
 
@@ -2401,7 +2744,7 @@ func collect_run(place: String) -> void:
 	var ready_pets := 0
 	var pets: Array = run["pets"]
 	for id in pets:
-		if pet_level(int(id)) >= need:
+		if trip_level(int(id), place) >= need:
 			ready_pets += 1
 	var base := 0
 	if ready_pets >= 3:
@@ -2428,11 +2771,13 @@ func collect_run(place: String) -> void:
 		if total > 0 and not save["achievements"].has("forest"):
 			_grant("forest")
 	_grant_group(pets, 2 + level)
+	_pay_crew(place, 3)
 	var coming: Array = pets.duplicate()
 	run["level"] = 0
 	run["until"] = 0.0
 	run["ready"] = false
 	run["pets"] = []
+	run["bite"] = {}
 	for id in coming:
 		_come_home(int(id))
 	changed.emit()
@@ -2551,6 +2896,7 @@ func start_battle(tier: int) -> void:
 			tell("%s is %s." % [str(creatures[check_id]["name"]), busy])
 			return
 	var enemy: Dictionary = _enemy(tier, pending_mode)
+	var bite := _pull_snack()
 	var hp: Array = []
 	var mx: Array = []
 	var party: Array = []
@@ -2560,11 +2906,14 @@ func start_battle(tier: int) -> void:
 			continue
 		var stats: Dictionary = _battle_stats(pet_id)
 		party.append(pet_id)
-		hp.append(int(stats["hp"]))
-		mx.append(int(stats["hp"]))
+		var max_hp: int = int(stats["hp"]) + int(bite.get("hp", 0))
+		hp.append(max_hp)
+		mx.append(max_hp)
 		if party.size() >= 6:
 			break
 	if party.is_empty():
+		if str(bite.get("name", "")) != "":
+			save["snack"] = bite
 		tell("Those pets cannot fight.")
 		return
 	battle["mode"] = pending_mode
@@ -2574,6 +2923,7 @@ func start_battle(tier: int) -> void:
 	battle["pet_max"] = mx
 	battle["enemy_hp"] = int(enemy["hp"])
 	battle["enemy_max"] = int(enemy["hp"])
+	battle["bite"] = bite
 	var opening: int = int(power_perks()["opening"])
 	if opening > 0:
 		battle["enemy_hp"] = maxi(1, int(battle["enemy_hp"]) - opening)
@@ -2582,6 +2932,8 @@ func start_battle(tier: int) -> void:
 	var line := "%s steps in." % str(enemy["name"])
 	if opening > 0:
 		line += " Opening hit %d." % opening
+	if str(bite.get("name", "")) != "":
+		line += " %s is shared." % str(bite["name"])
 	if rng.randf() < 0.08:
 		var before: int = int(battle["enemy_hp"])
 		var loose: int = maxi(1, int(before * 15 / 100.0))
@@ -2685,6 +3037,7 @@ func _finish_battle(won: bool) -> void:
 		var key := "active_clears" if str(mode_now) == "active" else "passive_clears"
 		save[key] = maxi(int(save.get(key, 0)), tier)
 		tell("Won. +%d treats." % pay)
+		_pay_crew("arena", 4)
 		_point_after_bout()
 	else:
 		tell("The party is beaten back.")
@@ -2745,21 +3098,10 @@ func _grant_group(ids: Array, amount: int) -> void:
 		_grant_xp(int(id), amount)
 
 func _grant_workers(index: int, amount: int) -> void:
-	var ids: Array = []
-	if index == 0:
-		for slot in range(hall_slot_count()):
-			var pet: int = hall_worker(slot)
-			if pet >= 0:
-				ids.append(pet)
-	else:
-		var crews: Variant = save.get("crews", {})
-		if typeof(crews) == TYPE_DICTIONARY:
-			var row: Variant = (crews as Dictionary).get(str(index), [])
-			if typeof(row) == TYPE_ARRAY:
-				for pet in row:
-					if int(pet) >= 0:
-						ids.append(int(pet))
-	_grant_group(ids, amount)
+	var place := _place_for_building(index)
+	if place == "":
+		return
+	_pay_crew(place, amount)
 
 func _free_awakened(limit: int) -> Array:
 	var out: Array = []
@@ -2825,10 +3167,11 @@ func active_pet_rows() -> Array:
 		var pet: int = int(id)
 		if pet >= 0 and not seen.has(pet):
 			seen.append(pet)
-	for slot in range(hall_slot_count()):
-		var worker: int = hall_worker(slot)
-		if worker >= 0 and not seen.has(worker):
-			seen.append(worker)
+	for place in _staff_places():
+		for slot in range(staff_slots(place)):
+			var worker: int = staff_pet(place, slot)
+			if worker >= 0 and not seen.has(worker):
+				seen.append(worker)
 	for i in range(mini(4, seen.size())):
 		var pet_id: int = int(seen[i])
 		var stats: Dictionary = _battle_stats(pet_id)
@@ -2856,11 +3199,12 @@ func _battle_stats(id: int) -> Dictionary:
 		rarity = int(creatures[id]["rarity"])
 	var lv: int = pet_level(id)
 	var perk: Dictionary = power_perks()
+	var bite := _bite_bonus(id)
 	return {
-		"hp": 12 + rarity * 6 + (lv - 1) * 8 + int(perk["hp"]),
-		"atk": 3 + rarity * 2 + (lv - 1) * 3 + int(perk["atk"]),
-		"def": 1 + rarity + (lv - 1) + int(save.get("arena_rail", 0)) / 8 + int(perk["def"]),
-		"spd": 4 + rarity + lv + int(perk["spd"]),
+		"hp": 12 + rarity * 6 + (lv - 1) * 8 + int(perk["hp"]) + int(bite.get("hp", 0)),
+		"atk": 3 + rarity * 2 + (lv - 1) * 3 + int(perk["atk"]) + int(bite.get("atk", 0)),
+		"def": 1 + rarity + (lv - 1) + int(save.get("arena_rail", 0)) / 8 + int(perk["def"]) + int(bite.get("def", 0)),
+		"spd": 4 + rarity + lv + int(perk["spd"]) + int(bite.get("spd", 0)),
 		"lv": lv,
 	}
 
@@ -2952,7 +3296,7 @@ func _enemy(tier: int, mode: String = "") -> Dictionary:
 
 func _blank_plots() -> Array:
 	var out: Array = []
-	for _i in range(4):
+	for _i in range(8):
 		out.append({"seed": "", "ready": 0})
 	return out
 
@@ -3021,19 +3365,6 @@ func upgrade_arena() -> void:
 	save["arena_rail"] = level + 1
 	var next: int = level + 1
 	tell("%s rail %d. Durability %d." % [rail_material(next), next, rail_durability(next)])
-	changed.emit()
-	write_save()
-
-func upgrade_garden() -> void:
-	if int(save.get("garden_plots", 1)) >= 2:
-		tell("The other half is already planted.")
-		return
-	if int(save["treats"]) < 12:
-		tell("New plots need 12 treats.")
-		return
-	save["treats"] = int(save["treats"]) - 12
-	save["garden_plots"] = 2
-	tell("The empty half is marked for planting.")
 	changed.emit()
 	write_save()
 

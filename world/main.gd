@@ -18,6 +18,11 @@ var place_body: VBoxContainer
 var back_button: Button
 var rail_button: Button
 var garden_button: Button
+var field_crew_panel: Panel
+var field_crew_list: VBoxContainer
+var portal_panel: Panel
+var portal_list: VBoxContainer
+var field_crew_open := false
 var train_panel: Panel
 var train_list: VBoxContainer
 var arena_panel: Panel
@@ -443,7 +448,8 @@ func _draw_pixel_building(index: int, rect: Rect2, built: bool) -> void:
 	draw_rect(Rect2(p.x + w * 0.45, ground - 16, 12, 16), Color("5c3b28"))
 
 func _draw_plots() -> void:
-	for i in range(4):
+	var count: int = Game.plot_count()
+	for i in range(count):
 		var rect: Rect2 = Game.plot_rect(i)
 		draw_rect(rect, Color(0.95, 0.9, 0.75, 0.9), false, 3.0)
 		draw_multiline_string(ThemeDB.fallback_font, rect.position + Vector2(12, 28), Game.plot_label(i), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 20, 18, 2, Color("f4efe2"))
@@ -1261,6 +1267,12 @@ func _build_ui() -> void:
 	seed_panel = _panel(Vector2(790, 68), Vector2(460, 460))
 	seed_panel.z_index = 8
 	seed_list = _list_in(seed_panel, "Seeds")
+	field_crew_panel = _panel(Vector2(16, 70), Vector2(280, 420))
+	field_crew_panel.z_index = 8
+	field_crew_list = _list_in(field_crew_panel, "Field crew")
+	portal_panel = _panel(Vector2(16, 470), Vector2(300, 200))
+	portal_panel.z_index = 8
+	portal_list = _list_in(portal_panel, "Portal crew")
 	retreat_button = _button("Retreat", Vector2(980, 520), Vector2(220, 48), Game.retreat)
 	_build_menu()
 	drag_label = Label.new()
@@ -2036,23 +2048,24 @@ func _fill_spa() -> void:
 		empty.custom_minimum_size = Vector2(380, 40)
 		empty.add_theme_font_size_override("font_size", 16)
 		spa_list.add_child(empty)
-		return
-	for id in ids:
-		var pet_id: int = int(id)
-		var creature: Dictionary = Game.creatures[pet_id]
-		var cost: int = Game._care_cost(int(creature["rarity"]), int(Game.save["buildings"][4]))
-		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", _box_style(Color(0.16, 0.13, 0.09, 0.96)))
-		var line := HBoxContainer.new()
-		row.add_child(line)
-		line.add_child(_name_node(str(creature["name"]), int(creature["rarity"]), 16))
-		var button := Button.new()
-		button.text = "Tend %d" % cost
-		button.custom_minimum_size = Vector2(110, 32)
-		button.add_theme_font_size_override("font_size", 14)
-		button.pressed.connect(Game.tend.bind(pet_id))
-		line.add_child(button)
-		spa_list.add_child(row)
+	else:
+		for id in ids:
+			var pet_id: int = int(id)
+			var creature: Dictionary = Game.creatures[pet_id]
+			var cost: int = Game._care_cost(int(creature["rarity"]), int(Game.save["buildings"][4]))
+			var row := PanelContainer.new()
+			row.add_theme_stylebox_override("panel", _box_style(Color(0.16, 0.13, 0.09, 0.96)))
+			var line := HBoxContainer.new()
+			row.add_child(line)
+			line.add_child(_name_node(str(creature["name"]), int(creature["rarity"]), 16))
+			var button := Button.new()
+			button.text = "Tend %d" % cost
+			button.custom_minimum_size = Vector2(110, 32)
+			button.add_theme_font_size_override("font_size", 14)
+			button.pressed.connect(Game.tend.bind(pet_id))
+			line.add_child(button)
+			spa_list.add_child(row)
+	_fill_crew(spa_list, "spa")
 
 func _fill_place() -> void:
 	_clear(place_body)
@@ -2094,8 +2107,6 @@ func _fill_place() -> void:
 		mallet.custom_minimum_size = Vector2(360, 52)
 		mallet.pressed.connect(Game.buy_mallet)
 		place_body.add_child(mallet)
-	if index == 1 or index == 2 or index == 4:
-		_fill_desk(index)
 	if Game.scene_id == "hall":
 		var header := Label.new()
 		header.text = "Awakened pets staying here"
@@ -2122,6 +2133,11 @@ func _fill_place() -> void:
 		later.custom_minimum_size = Vector2(860, 70)
 		later.add_theme_font_size_override("font_size", 22)
 		place_body.add_child(later)
+	var crew_place := Game.scene_id
+	if crew_place == "chamber":
+		crew_place = "portal"
+	if Game._staff_places().has(crew_place):
+		_fill_crew(place_body, crew_place)
 
 func _building_index(id: String) -> int:
 	var buildings: Array = Game.data["buildings"]
@@ -2162,6 +2178,7 @@ func _fill_field() -> void:
 			button.add_theme_font_size_override("font_size", 14)
 			row.add_child(button)
 		field_list.add_child(row)
+	_fill_crew(field_list, "tomorrow")
 
 func _fill_desk(index: int) -> void:
 	var header := Label.new()
@@ -2212,55 +2229,7 @@ func _fill_workers() -> void:
 		Game.changed.emit()
 	)
 	worker_list.add_child(shut)
-	var slots := HBoxContainer.new()
-	slots.add_theme_constant_override("separation", 8)
-	worker_list.add_child(slots)
-	var open: int = Game.hall_slot_count()
-	for i in range(10):
-		var seat := Button.new()
-		seat.custom_minimum_size = Vector2(76, 64)
-		seat.add_theme_font_size_override("font_size", 14)
-		if i >= open:
-			seat.text = "Lv %d" % (i * 20)
-			seat.disabled = true
-		else:
-			var pet_id: int = Game.hall_worker(i)
-			if pet_id >= 0 and pet_id < Game.creatures.size():
-				seat.text = str(Game.creatures[pet_id]["name"]).substr(0, 10)
-				_paint_name(seat, int(Game.creatures[pet_id]["rarity"]))
-			else:
-				seat.text = "Empty"
-			seat.pressed.connect(Game.use_slot.bind(i))
-		slots.add_child(seat)
-	var note := Label.new()
-	note.text = "Open desks %d / 10. The next one opens every 20 hall levels. Choose a pet, then an empty desk." % open
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.custom_minimum_size = Vector2(880, 48)
-	worker_list.add_child(note)
-	var found := 0
-	var awakened: Array = Game.save["awakened"]
-	for i in range(awakened.size()):
-		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
-			continue
-		if Game._worker_slot(i) >= 0:
-			continue
-		var creature: Dictionary = Game.creatures[i]
-		var line := HBoxContainer.new()
-		line.add_child(_name_node(str(creature["name"]), int(creature["rarity"]), 16))
-		var pick := Button.new()
-		pick.text = "Chosen" if Game.hall_pick == i else "Choose"
-		pick.custom_minimum_size = Vector2(140, 40)
-		pick.pressed.connect(Game.pick_worker.bind(i))
-		line.add_child(pick)
-		worker_list.add_child(line)
-		found += 1
-		if found >= 40:
-			break
-	if found == 0:
-		var empty := Label.new()
-		empty.text = "No free awakened pets."
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		worker_list.add_child(empty)
+	_fill_crew(worker_list, "hall")
 
 func _fill_train() -> void:
 	_clear(train_list)
@@ -2323,6 +2292,7 @@ func _fill_train() -> void:
 			button.pressed.connect(Game.start_drill.bind(pet_id, kind))
 			line.add_child(button)
 		train_list.add_child(line)
+	_fill_crew(train_list, "train")
 
 func _fill_arena() -> void:
 	_clear(arena_list)
@@ -2333,6 +2303,7 @@ func _fill_arena() -> void:
 		running.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		running.custom_minimum_size = Vector2(400, 60)
 		arena_list.add_child(running)
+		_fill_crew(arena_list, "arena")
 		return
 	var modes := HBoxContainer.new()
 	arena_list.add_child(modes)
@@ -2401,6 +2372,7 @@ func _fill_arena() -> void:
 	tip.custom_minimum_size = Vector2(380, 120)
 	tip.add_theme_font_size_override("font_size", 15)
 	arena_list.add_child(tip)
+	_fill_crew(arena_list, "arena")
 
 func _refresh() -> void:
 	if _refresh_queued:
@@ -2469,6 +2441,8 @@ func _refresh_now() -> void:
 	retreat_button.visible = playing and Game.scene_id == "arena" and Game.battle_running() and not sheet
 	challenge_panel.visible = playing and (Game.scene_id == "mine" or Game.scene_id == "forest") and not sheet
 	seed_panel.visible = playing and Game.scene_id == "garden" and not sheet
+	field_crew_panel.visible = playing and Game.scene_id == "field" and not sheet
+	portal_panel.visible = playing and Game.scene_id == "portal" and not sheet
 	if deeds_panel.visible:
 		_fill_deeds()
 	if buildings_panel.visible:
@@ -2491,6 +2465,12 @@ func _refresh_now() -> void:
 		_fill_runs()
 	if seed_panel.visible:
 		_fill_seeds()
+	if field_crew_panel.visible:
+		_clear(field_crew_list)
+		_fill_crew(field_crew_list, "field")
+	if portal_panel.visible:
+		_clear(portal_list)
+		_fill_crew(portal_list, "portal")
 	queue_redraw()
 
 func _build_party() -> void:
@@ -2727,6 +2707,7 @@ func _fill_runs() -> void:
 		who.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		who.custom_minimum_size = Vector2(400, 48)
 		challenge_list.add_child(who)
+		_fill_crew(challenge_list, place)
 		return
 	for level in range(1, 6):
 		var line := HBoxContainer.new()
@@ -2774,6 +2755,7 @@ func _fill_runs() -> void:
 	start.custom_minimum_size = Vector2(400, 44)
 	start.pressed.connect(func() -> void: Game.start_run(place, run_pick))
 	challenge_list.add_child(start)
+	_fill_crew(challenge_list, place)
 
 func _pick_run(level: int) -> void:
 	run_pick = level
@@ -2781,37 +2763,130 @@ func _pick_run(level: int) -> void:
 
 func _fill_seeds() -> void:
 	_clear(seed_list)
-	var note := Label.new()
-	note.text = "Click a seed to buy it. Click one you own to hold it, then click a plot."
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.custom_minimum_size = Vector2(420, 48)
-	note.add_theme_font_size_override("font_size", 15)
-	seed_list.add_child(note)
-	_seed_buy("tomato", "Tomato", 1, "about 1 min", "10 treats")
-	_seed_buy("corn", "Corn", 5, "2 min", "30 treats")
+	var level: int = Game.garden_level()
+	var head := Label.new()
+	head.text = "Garden %d/100    plots %d\nThe first plant is quick. After that, raising the garden shortens every crop." % [level, Game.plot_count()]
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	head.custom_minimum_size = Vector2(420, 56)
+	head.add_theme_font_size_override("font_size", 15)
+	seed_list.add_child(head)
+	if level < 100:
+		var raise := Button.new()
+		raise.text = "Raise garden  %d treats" % Game.garden_cost(level)
+		raise.custom_minimum_size = Vector2(420, 40)
+		raise.pressed.connect(Game.upgrade_garden)
+		seed_list.add_child(raise)
+	var shown_next := false
+	for row in Game._seed_rows():
+		var kind := str(row["id"])
+		var need: int = int(row["level"])
+		if level < need:
+			if not shown_next:
+				var locked := Label.new()
+				locked.text = "Next seed: %s at garden %d." % [str(row["name"]), need]
+				locked.add_theme_font_size_override("font_size", 15)
+				seed_list.add_child(locked)
+				shown_next = true
+			continue
+		var secs: int = Game.grow_time(kind)
+		_seed_buy(kind, str(row["name"]), int(row["gold"]), "%d:%02d" % [secs / 60, secs % 60], "%d treats" % int(row["pay"]), str(row["snack"]))
 	var owned := Label.new()
 	owned.text = "In the bag"
 	owned.add_theme_font_size_override("font_size", 18)
 	seed_list.add_child(owned)
 	if typeof(Game.save.get("seeds")) != TYPE_DICTIONARY:
+		_fill_crew(seed_list, "garden")
 		return
-	for kind in ["tomato", "corn"]:
+	for row in Game._seed_rows():
+		if level < int(row["level"]):
+			continue
+		var kind := str(row["id"])
 		var count: int = int(Game.save["seeds"].get(kind, 0))
 		var button := Button.new()
 		var held: bool = str(Game.save.get("active_seed", "")) == kind
-		button.text = "%s  x%d%s" % [kind.capitalize(), count, "   in hand" if held else ""]
+		button.text = "%s  x%d%s" % [str(row["name"]), count, "   in hand" if held else ""]
 		button.custom_minimum_size = Vector2(420, 40)
 		button.disabled = count <= 0
 		button.pressed.connect(Game.arm_seed.bind(kind))
 		seed_list.add_child(button)
+	var waiting: String = str(Game.save.get("snack", {}).get("name", ""))
+	if waiting != "":
+		var armed := Label.new()
+		armed.text = "%s is ready for the next fight or trip." % waiting
+		armed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		armed.custom_minimum_size = Vector2(420, 36)
+		seed_list.add_child(armed)
+	_fill_crew(seed_list, "garden")
 
-func _seed_buy(kind: String, title: String, cost: int, time_label: String, pay: String) -> void:
+func _seed_buy(kind: String, title: String, cost: int, time_label: String, pay: String, snack: String = "") -> void:
 	var button := Button.new()
-	button.text = "%s seed    %d gold    %s    %s" % [title, cost, time_label, pay]
-	button.custom_minimum_size = Vector2(420, 44)
-	button.add_theme_font_size_override("font_size", 15)
+	button.text = "%s    %d gold    %s    %s" % [title, cost, time_label, pay]
+	if snack != "":
+		button.text += "\nsometimes a %s" % snack
+	button.custom_minimum_size = Vector2(420, 52)
+	button.add_theme_font_size_override("font_size", 14)
 	button.pressed.connect(Game.buy_seed.bind(kind))
 	seed_list.add_child(button)
+
+func _fill_crew(parent: Node, place: String) -> void:
+	var header := Label.new()
+	header.text = "Crew  %d/6    %s %d" % [Game.staff_slots(place), Game.place_title(place), Game.place_level(place)]
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.custom_minimum_size = Vector2(260, 36)
+	header.add_theme_font_size_override("font_size", 15)
+	parent.add_child(header)
+	var note := Label.new()
+	note.text = "The supervisor learns the full amount. The other desks learn half. Choose a pet, then an open desk."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(260, 48)
+	note.add_theme_font_size_override("font_size", 13)
+	parent.add_child(note)
+	var slots := HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 4)
+	parent.add_child(slots)
+	for i in range(6):
+		var seat := Button.new()
+		seat.custom_minimum_size = Vector2(64, 48)
+		seat.add_theme_font_size_override("font_size", 11)
+		if i >= Game.staff_slots(place):
+			seat.text = Game.staff_open_at(place, i)
+			seat.disabled = true
+		else:
+			var pet_id: int = Game.staff_pet(place, i)
+			if pet_id >= 0 and pet_id < Game.creatures.size():
+				seat.text = str(Game.creatures[pet_id]["name"]).substr(0, 8)
+			elif i == 0:
+				seat.text = "Super"
+			else:
+				seat.text = "Open"
+			seat.pressed.connect(_seat_pressed.bind(place, i))
+		slots.add_child(seat)
+	var found := 0
+	var awakened: Array = Game.save["awakened"]
+	for i in range(awakened.size()):
+		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
+			continue
+		if Game._worker_slot(i) >= 0:
+			continue
+		var line := HBoxContainer.new()
+		line.add_child(_name_node(str(Game.creatures[i]["name"]).substr(0, 12), int(Game.creatures[i]["rarity"]), 14))
+		var pick := Button.new()
+		pick.text = "Chosen" if Game.hall_pick == i else "Choose"
+		pick.custom_minimum_size = Vector2(80, 28)
+		pick.pressed.connect(Game.pick_worker.bind(i))
+		line.add_child(pick)
+		parent.add_child(line)
+		found += 1
+		if found >= 6:
+			break
+
+func _seat_pressed(place: String, slot: int) -> void:
+	if Game.staff_pet(place, slot) >= 0:
+		Game.assign_staff(place, slot, -1)
+	elif Game.hall_pick >= 0:
+		Game.assign_staff(place, slot, Game.hall_pick)
+	else:
+		Game.tell("Choose a pet first.")
 
 func _make_slot(parent: Control, kind: String, key: String, at: Vector2, wide: float, caption: String, empty: bool) -> void:
 	var slot := Panel.new()
@@ -2845,7 +2920,12 @@ func _slot_input(event: InputEvent, kind: String, key: String) -> void:
 		return
 	if event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
 		return
-	if _item_at(kind, key) == "":
+	var item_name := _item_at(kind, key)
+	if item_name == "":
+		return
+	if kind == "bag" and not Game.seed_row(item_name).is_empty() and str(Game.seed_row(item_name).get("snack", "")) == item_name:
+		Game.use_snack(int(key))
+		get_viewport().set_input_as_handled()
 		return
 	drag_kind = kind
 	drag_key = key
