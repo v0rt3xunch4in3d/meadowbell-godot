@@ -93,6 +93,8 @@ var beat_on := false
 var beat_a := Vector2(640, 340)
 var beat_r := 34.0
 var note_hold := false
+var seen_acc := -1.0
+var round_age := 999.0
 var challenge_panel: Panel
 var challenge_list: VBoxContainer
 var seed_panel: Panel
@@ -167,6 +169,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	pointer = get_global_mouse_position()
 	_tick_beat(delta)
+	_tick_strikes(delta)
 	_track_drag()
 	_track_train_bars()
 	_track_run_timer()
@@ -281,13 +284,14 @@ func _art_helper(script_path: String):
 
 func _load_pet_packs() -> void:
 	pet_packs = [cat_tex, dog_tex]
-	var kinds: Array = ["bird", "axolotl", "butterfly", "dragon", "phoenix", "wolf", "bear", "fish"]
-	var folders: Array = ["res://art/birds", "res://art/axolotls", "res://art/butterflies", "res://art/dragons", "res://art/phoenixes", "res://art/wolves", "res://art/bears", "res://art/fish"]
+	var kinds: Array = ["bird", "axolotl", "butterfly", "wolf", "bear", "fish", "dragon", "phoenix"]
+	var folders: Array = ["res://art/birds", "res://art/axolotls", "res://art/butterflies", "res://art/wolves", "res://art/bears", "res://art/fish", "res://art/dragons", "res://art/phoenixes"]
 	var helper_a = _art_helper("res://world/wild_art.gd")
 	var helper_b = _art_helper("res://world/wild_more.gd")
 	var coats: Array = ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]
 	for i in range(kinds.size()):
-		var helper = helper_a if i < 4 else helper_b
+		var kind := str(kinds[i])
+		var helper = helper_a if kind in ["bird", "axolotl", "butterfly", "dragon"] else helper_b
 		var pack: Array = []
 		for coat in coats:
 			var tex: Texture2D = _png_bytes("%s/%s.png" % [str(folders[i]), str(coat)])
@@ -321,7 +325,9 @@ func _draw_field() -> void:
 		if not animal["alive"]:
 			continue
 		var pos := Vector2(float(animal["x"]), float(animal["y"]))
-		_draw_creature(pos, int(animal["color"]), 2.0, int(animal["id"]))
+		var pet_id := int(animal["id"])
+		var face := -1.0 if float(animal.get("vx", 0.0)) < 0.0 else 1.0
+		_draw_creature(pos + Vector2(0.0, _life_bob(pet_id, 2.0, 2.0)), int(animal["color"]), 2.0, pet_id, face)
 		if int(animal["need"]) > 1:
 			draw_string(ThemeDB.fallback_font, pos + Vector2(-16, -36), "%d" % (int(animal["need"]) - int(animal["clicks"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color("f4efe2"))
 
@@ -422,31 +428,91 @@ func _draw_battle() -> void:
 	var party: Array = battle["party"]
 	var hp: Array = battle["pet_hp"]
 	var mx: Array = battle["pet_max"]
+	var active: bool = str(battle.get("mode", "")) == "active"
+	var step := 0.8 if active else 1.5
+	var phase := clampf(float(battle.get("acc", 0.0)) / step, 0.0, 1.0)
+	var pet_slide := _attack_slide(phase)
+	var foe := Vector2(980, 300)
+	var strike_at := Vector2.ZERO
+	var have_target := false
 	for i in range(party.size()):
 		if i >= hp.size() or i >= mx.size():
 			break
 		var col: int = i % 3
 		var row: int = int(float(i) / 3.0)
 		var spot := Vector2(90.0 + float(col) * 170.0, 200.0 + float(row) * 200.0)
+		var living: bool = int(hp[i]) > 0
+		if living and not have_target:
+			strike_at = spot
+			have_target = true
+		var drawn := spot
+		if living and pet_slide > 0.0:
+			var aim := foe - spot
+			if aim.length() > 1.0:
+				drawn = spot + aim.normalized() * (pet_slide * 36.0)
 		var pet_id: int = int(party[i])
 		if pet_id >= 0 and pet_id < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet_id]
-			_draw_creature(spot, int(creature["color"]), 3.0, pet_id)
+			_draw_creature(drawn, int(creature["color"]), 3.0, pet_id)
 			_draw_rarity_text(spot + Vector2(-48, 72), str(creature["name"]).substr(0, 12), int(creature["rarity"]), 16)
 			draw_string(ThemeDB.fallback_font, spot + Vector2(-48, 92), "Lv %d" % Game.pet_level(pet_id), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f4efe2"))
 		_hp_bar(spot + Vector2(-48, 104), int(hp[i]), int(mx[i]))
 	var enemy: Dictionary = Game._enemy(int(battle.get("tier", 1)), str(battle.get("mode", "active")))
-	var foe := Vector2(980, 300)
-	draw_rect(Rect2(foe + Vector2(-28, -10), Vector2(56, 40)), Color("8a6238"))
-	draw_circle(foe + Vector2(0, -28), 16, Color("c4a574"))
-	draw_line(foe + Vector2(-20, -8), foe + Vector2(-70, -36), Color("6b4a2a"), 4.0)
-	draw_circle(foe + Vector2(34, 0), 16, Color("b9a07a"))
+	var foe_body := foe
+	if active and have_target:
+		var retal := _retaliation_slide(round_age)
+		var back := strike_at - foe
+		if retal > 0.0 and back.length() > 1.0:
+			foe_body = foe + back.normalized() * (retal * 48.0)
+	_draw_dummy(foe_body)
 	draw_string(ThemeDB.fallback_font, foe + Vector2(-70, 56), str(enemy["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("f4efe2"))
 	_hp_bar(foe + Vector2(-60, 70), int(battle.get("enemy_hp", 0)), int(battle.get("enemy_max", 1)))
-	var mode := "Active" if str(battle.get("mode", "")) == "active" else "Passive"
+	if round_age < 0.22:
+		_draw_slash(foe, round_age / 0.22, true)
+	if active and have_target:
+		var hit_t := round_age - 0.30
+		if hit_t >= 0.08 and hit_t <= 0.28:
+			_draw_slash(strike_at, (hit_t - 0.08) / 0.20, false)
+	var mode := "Active" if active else "Passive"
 	draw_string(ThemeDB.fallback_font, Vector2(520, 150), "%s  form %.0f%%" % [mode, float(battle.get("form", 1.0)) * 100.0], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-	if str(battle.get("mode", "")) == "active":
+	if active:
 		_draw_beat()
+
+func _draw_dummy(at: Vector2) -> void:
+	draw_rect(Rect2(at + Vector2(-28, -10), Vector2(56, 40)), Color("8a6238"))
+	draw_circle(at + Vector2(0, -28), 16, Color("c4a574"))
+	draw_line(at + Vector2(-20, -8), at + Vector2(-70, -36), Color("6b4a2a"), 4.0)
+	draw_circle(at + Vector2(34, 0), 16, Color("b9a07a"))
+
+func _attack_slide(phase: float) -> float:
+	if round_age > 4.0:
+		return 0.0
+	if phase >= 0.82:
+		return (phase - 0.82) / 0.18
+	if phase <= 0.16:
+		return 1.0 - phase / 0.16
+	return 0.0
+
+func _retaliation_slide(age: float) -> float:
+	var start := 0.26
+	var span := 0.36
+	if age < start or age > start + span:
+		return 0.0
+	return sin((age - start) / span * PI)
+
+func _draw_slash(at: Vector2, t: float, from_left: bool) -> void:
+	var along := clampf(t, 0.0, 1.0)
+	var a := at + (Vector2(-48, -34) if from_left else Vector2(48, -34))
+	var b := at + (Vector2(52, 38) if from_left else Vector2(-52, 38))
+	var tip := a.lerp(b, clampf(along * 1.25, 0.0, 1.0))
+	var fade := 1.0 - clampf((along - 0.45) / 0.55, 0.0, 1.0)
+	if fade <= 0.01:
+		return
+	draw_line(a, tip, Color(1.0, 0.97, 0.86, 0.4 * fade), 8.0)
+	draw_line(a, tip, Color(1.0, 0.92, 0.45, fade), 3.0)
+	var a2 := a + Vector2(0, 11)
+	var b2 := b + Vector2(8 if from_left else -8, 4)
+	draw_line(a2, a2.lerp(b2, clampf(along * 1.25, 0.0, 1.0)), Color(1.0, 0.98, 0.9, 0.85 * fade), 2.0)
 
 func _hp_bar(pos: Vector2, current: int, maximum: int) -> void:
 	var cap: int = maxi(1, maximum)
@@ -565,9 +631,28 @@ func _draw_drill() -> void:
 		var pet_id: int = int(Game.train_ids[i])
 		if pet_id < 0 or pet_id >= Game.creatures.size():
 			continue
-		var hop := 8.0 if int(Time.get_ticks_msec() / 140 + i * 40) % 2 == 0 else 0.0
+		var bob := _life_bob(pet_id, 2.8, 2.0)
 		var creature: Dictionary = Game.creatures[pet_id]
-		_draw_creature(Vector2(150 + i * 110, 400 - hop), int(creature["color"]), 2.2, pet_id)
+		_draw_creature(Vector2(150 + i * 110, 400.0 + bob), int(creature["color"]), 2.2, pet_id)
+
+func _tick_strikes(delta: float) -> void:
+	var watching := false
+	if not Game.save.is_empty():
+		watching = Game.battle_running() and Game.scene_id == "arena"
+	if not watching:
+		seen_acc = -1.0
+		round_age = 999.0
+		return
+	var acc := float(Game.save["battle"].get("acc", 0.0))
+	if seen_acc < 0.0:
+		seen_acc = acc
+		round_age = 999.0
+		return
+	if acc + 0.02 < seen_acc:
+		round_age = 0.0
+	else:
+		round_age += delta
+	seen_acc = acc
 
 func _tick_beat(delta: float) -> void:
 	if Game.save.is_empty():
@@ -669,7 +754,8 @@ func _draw_spa() -> void:
 		draw_rect(Rect2(spot + Vector2(0, 8), Vector2(200, 28)), Color("6a4a32"))
 		if pet >= 0 and pet < Game.creatures.size():
 			var creature: Dictionary = Game.creatures[pet]
-			_draw_creature(spot + Vector2(28, 18), int(creature["color"]), 1.2, pet)
+			var bob := _life_bob(pet, 1.0, 2.0)
+			_draw_creature(spot + Vector2(28, 18.0 + bob), int(creature["color"]), 1.2, pet, 1.0, _spa_blink(pet))
 			var left: int = Game.seconds_left(pet)
 			draw_string(ThemeDB.fallback_font, spot + Vector2(90, 6), _clock(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f6e27a"))
 			_draw_rarity_text(spot + Vector2(90, 28), str(creature["name"]).substr(0, 14), int(creature["rarity"]), 14)
@@ -694,21 +780,67 @@ func _cat_sprite(pet_id: int) -> Texture2D:
 		return null
 	return pack[color_index] as Texture2D
 
-func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1) -> void:
+func _life_bob(pet_id: int, speed: float, reach: float) -> float:
+	var t := float(Time.get_ticks_msec()) * 0.001
+	return round(sin(t * speed + float(pet_id) * 1.37) * reach)
+
+func _spa_blink(pet_id: int) -> bool:
+	var span := 2.9 + float(pet_id % 6) * 0.48
+	var phase := fposmod(float(Time.get_ticks_msec()) * 0.001 + float(pet_id) * 1.17, span)
+	return phase < 0.12
+
+func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1, face: float = 1.0, blink: bool = false) -> void:
 	var tex := _cat_sprite(pet_id)
+	var face_x := -1.0 if face < 0.0 else 1.0
+	draw_set_transform(pos, 0.0, Vector2(face_x, 1.0))
 	if tex != null:
 		var px := 112.0
 		if scale >= 2.5:
 			px = 128.0
 		elif scale < 1.5:
 			px = 72.0
-		draw_texture_rect(tex, Rect2(pos.x - px * 0.5, pos.y - px * 0.62, px, px), false)
-		return
-	var color := Game.color_of(color_index)
-	draw_rect(Rect2(pos + Vector2(-8, -6) * scale, Vector2(16, 12) * scale), color)
-	draw_rect(Rect2(pos + Vector2(-8, -10) * scale, Vector2(4, 4) * scale), color)
-	draw_rect(Rect2(pos + Vector2(4, -10) * scale, Vector2(4, 4) * scale), color)
-	draw_rect(Rect2(pos + Vector2(6, -2) * scale, Vector2(6, 3) * scale), color.darkened(0.2))
+		draw_texture_rect(tex, Rect2(-px * 0.5, -px * 0.62, px, px), false)
+		if blink:
+			_draw_blink(px, color_index, pet_id)
+	else:
+		var color := Game.color_of(color_index)
+		draw_rect(Rect2(Vector2(-8, -6) * scale, Vector2(16, 12) * scale), color)
+		draw_rect(Rect2(Vector2(-8, -10) * scale, Vector2(4, 4) * scale), color)
+		draw_rect(Rect2(Vector2(4, -10) * scale, Vector2(4, 4) * scale), color)
+		draw_rect(Rect2(Vector2(6, -2) * scale, Vector2(6, 3) * scale), color.darkened(0.2))
+		if blink:
+			draw_rect(Rect2(-6.0 * scale, -7.0 * scale, 12.0 * scale, 2.0 * scale), Color(0.08, 0.06, 0.05))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_blink(px: float, color_index: int, pet_id: int) -> void:
+	var coat := Game.color_of(color_index)
+	var lid := Color(0.1, 0.07, 0.05, 0.95)
+	if coat.get_luminance() < 0.28:
+		lid = Color(0.86, 0.82, 0.74, 0.95)
+	var species := 0
+	if pet_id >= 0 and pet_id < Game.creatures.size():
+		species = int(Game.creatures[pet_id].get("species", 0))
+	var eye_w := maxf(3.0, round(px * 0.07))
+	var eye_h := maxf(2.0, round(px * 0.03))
+	var eyes := [
+		[0.275, 0.26, 0.39],
+		[0.388, 0.30, 0.48],
+		[0.312, 0.36, 0.52],
+		[0.463, 0.30, 0.46],
+		[0.425, 0.38, 0.56],
+		[0.463, 0.32, 0.52],
+		[0.463, 0.32, 0.50],
+		[0.463, 0.36, 0.50],
+		[0.388, 0.36, 0.54],
+		[0.463, 0.36, 0.52],
+	]
+	var row: Array = eyes[0]
+	if species >= 0 and species < eyes.size():
+		row = eyes[species]
+	var eye_y := -px * 0.62 + float(row[0]) * px - eye_h * 0.5
+	for slot in [1, 2]:
+		var cx := -px * 0.5 + float(row[slot]) * px
+		draw_rect(Rect2(cx - eye_w * 0.5, eye_y, eye_w, eye_h), lid)
 
 func _clock(seconds: int) -> String:
 	var mins: int = seconds / 60
