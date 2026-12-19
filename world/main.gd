@@ -343,14 +343,38 @@ func _draw_bushes() -> void:
 	if tex == null:
 		return
 	var count: int = Game.bush_count()
+	var chase_i: int = Game.chase_tuft()
 	for i in range(count):
 		var pos: Vector2 = Game._tuft_pos(i)
-		draw_texture_rect(tex, Rect2(pos.x - 56, pos.y - 60, 112, 112), false)
+		if i == chase_i:
+			_draw_chase_bush(pos, tex)
+		else:
+			draw_texture_rect(tex, Rect2(pos.x - 56, pos.y - 60, 112, 112), false)
 	var pulse: float = 0.55 + 0.45 * abs(sin(float(Time.get_ticks_msec()) * 0.008))
 	for spot in Game.gift_points():
 		var at: Vector2 = spot
 		draw_circle(at + Vector2(0, -18), 7.0, Color(0.95, 0.82, 0.35, pulse))
 		draw_circle(at + Vector2(0, -18), 3.0, Color(1, 0.96, 0.75, pulse))
+
+func _draw_chase_bush(pos: Vector2, tex: Texture2D) -> void:
+	var t := float(Time.get_ticks_msec()) * 0.001
+	var bob := sin(t * 7.5) * 10.0
+	var squash := 1.0 + sin(t * 7.5) * 0.12
+	var spin := sin(t * 5.0) * 0.14
+	draw_circle(pos + Vector2(0, bob - 6), 40.0, Color(0.2, 0.95, 0.85, 0.28))
+	draw_circle(pos + Vector2(sin(t * 4.2) * 22.0, bob - 24.0), 8.0, Color(0.95, 0.25, 0.72, 0.9))
+	draw_circle(pos + Vector2(cos(t * 4.2) * 18.0, bob - 8.0), 6.0, Color(0.45, 1.0, 0.9, 0.9))
+	draw_set_transform(pos + Vector2(0, bob), spin, Vector2(squash, 2.0 - squash))
+	draw_texture_rect(tex, Rect2(-64, -70, 128, 128), false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var age := Game.chase_hop_age()
+	if age < 0.0 or age > 0.45:
+		return
+	var u := clampf(age / 0.45, 0.0, 1.0)
+	var from := Game._tuft_pos(Game.chase_from())
+	var spark := from.lerp(pos, u) + Vector2(0, -sin(u * PI) * 52.0)
+	draw_circle(spark, 11.0, Color(1.0, 0.35, 0.8, 0.95))
+	draw_circle(spark, 5.0, Color(0.75, 1.0, 0.95, 1.0))
 
 func _draw_leaves() -> void:
 	for item in Game.leaves:
@@ -2522,6 +2546,9 @@ func _fill_party() -> void:
 	if home >= 0 and home < Game.creatures.size():
 		var waiting := Label.new()
 		waiting.text = "%s is home. Swap puts them in and benches that pet." % str(Game.creatures[home]["name"])
+		var extra: int = Game.home_queue_count()
+		if extra > 0:
+			waiting.text += " %d more are waiting." % extra
 		waiting.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		waiting.custom_minimum_size = Vector2(220, 48)
 		waiting.add_theme_font_size_override("font_size", 13)

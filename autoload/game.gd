@@ -86,6 +86,7 @@ func _process(delta: float) -> void:
 			spawn_acc -= 1.0
 			_spawn_tick()
 		_tick_gifts()
+		_tick_chase()
 	_tick_train(delta)
 	_tick_outing(delta)
 	_tick_runs(delta)
@@ -102,6 +103,8 @@ func click_world(pos: Vector2) -> void:
 			go(str(row["id"]))
 			return
 	if scene_id == "field":
+		if _tap_chase(pos):
+			return
 		var hit: int = _animal_at(pos)
 		if hit >= 0:
 			_tap_animal(hit)
@@ -154,6 +157,8 @@ func go(next: String) -> void:
 	scene_id = next
 	save["scene"] = next
 	save["saved_notes"] = []
+	if next == "hall":
+		_flush_atlas()
 	if next == "mine" or next == "forest":
 		tell("With you: %s" % travel_line())
 	_offer_guide(next)
@@ -794,6 +799,7 @@ func _zeros(n: int) -> Array:
 	return out
 
 func _spawn_tick() -> void:
+	_maybe_chase()
 	var cap: int = 1 if int(save.get("tutorial_step", 0)) < 6 else mini(4, 2 + int(_awakened_count() / 2))
 	var count := 0
 	for animal in alive:
@@ -918,6 +924,9 @@ func _apply_catch(id: int) -> bool:
 		var paid := int(data["treats"][rarity]) + hall_bonus()
 		save["treats"] = int(save["treats"]) + paid
 		tell("+%d treats" % paid)
+		if rng.randf() < 0.02:
+			save["gold"] = int(save.get("gold", 0)) + 1
+			tell("They brought a pocketful.")
 	if int(save["total_catches"]) >= 1:
 		_grant("first")
 	if int(save["discovered"]) >= 10:
@@ -944,7 +953,14 @@ func _grant(deed_id: String) -> void:
 	var deed := _deed(deed_id)
 	if deed.is_empty():
 		return
-	tell("World Atlas: %s. Claim it for a reward." % deed["name"])
+	var line := "World Atlas: %s. Claim it for a reward." % deed["name"]
+	if scene_id == "hall":
+		tell(line)
+	else:
+		var notes := _atlas_notes()
+		notes.append(line)
+		while notes.size() > 8:
+			notes.pop_front()
 
 func _finish_awaken(id: int) -> void:
 	var awakened: Array = save["awakened"]
@@ -957,7 +973,7 @@ func _finish_awaken(id: int) -> void:
 	if _awakened_count() >= 5:
 		_grant("awaken5")
 	tell("%s feels much better now" % str(creatures[id]["name"]))
-	_try_join_party(id)
+	_come_home(id)
 
 func _release_rested() -> void:
 	if save.is_empty():
@@ -977,20 +993,23 @@ func _release_rested() -> void:
 			if int(save["care"][id]) >= int(data["care_needs"][rarity]):
 				_finish_awaken(id)
 			else:
-				_try_join_party(id)
+				_come_home(id)
 		else:
-			_try_join_party(id)
+			_come_home(id)
 		changed_any = true
 	for i in range(rest.size()):
 		if float(rest[i]) <= 0.0 or float(rest[i]) > now:
 			continue
 		rest[i] = 0
 		_kick_map().erase(str(i))
-		_try_join_party(i)
 		if int(save["awakened"][i]) > 0:
+			_come_home(i)
+			changed_any = true
 			continue
 		var rarity := int(creatures[i]["rarity"])
 		if int(save["care"][i]) < int(data["care_needs"][rarity]):
+			_come_home(i)
+			changed_any = true
 			continue
 		_finish_awaken(i)
 		changed_any = true
@@ -1566,6 +1585,12 @@ func _heal_field() -> void:
 		save["gifts"] = []
 	if not save.has("home_wait"):
 		save["home_wait"] = -1
+	if typeof(save.get("home_queue")) != TYPE_ARRAY:
+		save["home_queue"] = []
+	if typeof(save.get("atlas_notes")) != TYPE_ARRAY:
+		save["atlas_notes"] = []
+	if typeof(save.get("chase")) != TYPE_DICTIONARY:
+		save["chase"] = {}
 	_heal_roster()
 	_fill_party_gaps()
 	_sync_train_ids()
@@ -1691,6 +1716,34 @@ func _try_join_party(pet_id: int) -> bool:
 	roster.append(pet_id)
 	save["roster"] = roster
 	return true
+
+func _come_home(pet_id: int) -> void:
+	if pet_id < 0 or pet_id >= creatures.size() or pet_id >= save["times"].size():
+		return
+	if int(save["times"][pet_id]) <= 0:
+		return
+	if job_of(pet_id) != "":
+		return
+	if _try_join_party(pet_id):
+		return
+	_queue_home(pet_id)
+	_remember("%s is home. The party is full." % str(creatures[pet_id]["name"]))
+
+func _home_queue() -> Array:
+	if typeof(save.get("home_queue")) != TYPE_ARRAY:
+		save["home_queue"] = []
+	return save["home_queue"]
+
+func _queue_home(pet_id: int) -> void:
+	if _home_wait_id() == pet_id or _home_queue().has(pet_id):
+		return
+	if _home_wait_id() < 0:
+		save["home_wait"] = pet_id
+	else:
+		_home_queue().append(pet_id)
+
+func home_queue_count() -> int:
+	return _home_queue().size()
 
 func _drop_pending(pet_id: int) -> void:
 	if train_ids.has(pet_id):
@@ -2125,9 +2178,7 @@ func _pay_drill(drill: Dictionary) -> void:
 		_remember("%s had a great workout" % pet_name)
 	else:
 		_remember("%s finished training. +%d XP, +%d treats." % [pet_name, xp, treats])
-	if not _try_join_party(pet_id):
-		save["home_wait"] = pet_id
-		_remember("%s is home. The party is full." % pet_name)
+	_come_home(pet_id)
 
 func _train_rate(id: int) -> float:
 	var rarity := 0
@@ -2318,6 +2369,9 @@ func start_run(place: String, level: int) -> void:
 	run["level"] = level
 	run["until"] = Time.get_unix_time_from_system() + float(challenge_time(level))
 	run["ready"] = false
+	for id in pets:
+		_take_from_party(int(id))
+	_fill_party_gaps()
 	if place == "mine":
 		save["mine_trips"] = int(save.get("mine_trips", 0)) + 1
 	tell("They head out. %d:%02d." % [challenge_time(level) / 60, challenge_time(level) % 60])
@@ -2374,10 +2428,13 @@ func collect_run(place: String) -> void:
 		if total > 0 and not save["achievements"].has("forest"):
 			_grant("forest")
 	_grant_group(pets, 2 + level)
+	var coming: Array = pets.duplicate()
 	run["level"] = 0
 	run["until"] = 0.0
 	run["ready"] = false
 	run["pets"] = []
+	for id in coming:
+		_come_home(int(id))
 	changed.emit()
 	write_save()
 
@@ -2525,6 +2582,13 @@ func start_battle(tier: int) -> void:
 	var line := "%s steps in." % str(enemy["name"])
 	if opening > 0:
 		line += " Opening hit %d." % opening
+	if rng.randf() < 0.08:
+		var before: int = int(battle["enemy_hp"])
+		var loose: int = maxi(1, int(before * 15 / 100.0))
+		var after: int = maxi(1, before - loose)
+		if after < before:
+			battle["enemy_hp"] = after
+			line += " The dummy was already loose."
 	tell(line)
 	changed.emit()
 	write_save()
@@ -2989,13 +3053,22 @@ func _due_kicks(now: float) -> Array:
 	return due
 
 func _home_wait_id() -> int:
-	var pet := int(save.get("home_wait", -1))
-	if pet < 0 or pet >= creatures.size() or pet >= save["times"].size() or int(save["times"][pet]) <= 0:
+	if save.is_empty() or not save.has("times"):
 		return -1
-	if in_roster(pet):
+	var guard := 0
+	while guard < 8:
+		guard += 1
+		var pet := int(save.get("home_wait", -1))
+		var times: Array = save["times"]
+		var ready := pet >= 0 and pet < creatures.size() and pet < times.size() and int(times[pet]) > 0
+		if ready and not in_roster(pet) and job_of(pet) == "":
+			return pet
 		save["home_wait"] = -1
-		return -1
-	return pet
+		var queued := _home_queue()
+		if queued.is_empty():
+			return -1
+		save["home_wait"] = int(queued.pop_front())
+	return -1
 
 func swap_home(out_id: int) -> void:
 	var home := _home_wait_id()
@@ -3014,7 +3087,11 @@ func swap_home(out_id: int) -> void:
 	save["roster"].erase(out_id)
 	save["roster"].append(home)
 	save["home_wait"] = -1
-	tell("%s steps in. %s steps out." % [str(creatures[home]["name"]), str(creatures[out_id]["name"])])
+	var nxt := _home_wait_id()
+	var line := "%s steps in. %s steps out." % [str(creatures[home]["name"]), str(creatures[out_id]["name"])]
+	if nxt >= 0 and nxt < creatures.size():
+		line += " %s is still waiting." % str(creatures[nxt]["name"])
+	tell(line)
 	changed.emit()
 	write_save()
 
@@ -3038,7 +3115,7 @@ func _maybe_friend(where: Vector2) -> void:
 func _maybe_gift() -> void:
 	if int(save.get("tutorial_step", 0)) < 6 or rng.randf() > 0.004:
 		return
-	if _gift_waiting():
+	if _gift_waiting() or _chase_on():
 		return
 	var bushes: int = bush_count()
 	if bushes <= 0:
@@ -3107,6 +3184,156 @@ func _claim_gift_at(pos: Vector2) -> bool:
 		return true
 	return false
 
+func _atlas_notes() -> Array:
+	if typeof(save.get("atlas_notes")) != TYPE_ARRAY:
+		save["atlas_notes"] = []
+	return save["atlas_notes"]
+
+func _flush_atlas() -> void:
+	var notes := _atlas_notes()
+	if notes.is_empty():
+		return
+	for line in notes:
+		tell(str(line))
+	save["atlas_notes"] = []
+
+func _atlas_score() -> int:
+	if typeof(save.get("achievements")) != TYPE_ARRAY:
+		return 0
+	return save["achievements"].size()
+
+func _chase() -> Dictionary:
+	if typeof(save.get("chase")) != TYPE_DICTIONARY:
+		save["chase"] = {}
+	return save["chase"]
+
+func _chase_on() -> bool:
+	return _chase().has("tuft")
+
+func chase_tuft() -> int:
+	if not _chase_on():
+		return -1
+	return int(_chase().get("tuft", -1))
+
+func chase_from() -> int:
+	if not _chase_on():
+		return -1
+	return int(_chase().get("from", chase_tuft()))
+
+func chase_hop_age() -> float:
+	if not _chase_on() or int(_chase().get("hits", 0)) <= 0:
+		return -1.0
+	return Time.get_unix_time_from_system() - float(_chase().get("hop", 0))
+
+func _maybe_chase() -> void:
+	if int(save.get("tutorial_step", 0)) < 6 or _chase_on() or _gift_waiting():
+		return
+	if rng.randf() > 0.002:
+		return
+	var bushes: int = bush_count()
+	if bushes <= 1:
+		return
+	var start: int = rng.randi_range(0, bushes - 1)
+	for n in range(bushes):
+		var i: int = (start + n) % bushes
+		if _tuft_busy(i):
+			continue
+		var top: int = 6 + maxi(0, bushes - 6)
+		save["chase"] = {
+			"tuft": i,
+			"from": i,
+			"until": Time.get_unix_time_from_system() + 25.0,
+			"need": rng.randi_range(2, top),
+			"hits": 0,
+			"hop": 0.0,
+		}
+		_burst_leaves(i, 22)
+		tell("A bush is acting strange.")
+		changed.emit()
+		return
+
+func _tick_chase() -> void:
+	if not _chase_on():
+		return
+	if float(_chase().get("until", 0)) > Time.get_unix_time_from_system():
+		return
+	save["chase"] = {}
+	tell("The strange bush went still.")
+	changed.emit()
+
+func _tap_chase(pos: Vector2) -> bool:
+	if not _chase_on():
+		return false
+	var chase := _chase()
+	if pos.distance_to(_tuft_pos(int(chase.get("tuft", 0)))) > 70.0:
+		return false
+	var hits: int = int(chase.get("hits", 0)) + 1
+	if hits >= int(chase.get("need", 2)):
+		var where := _tuft_pos(int(chase.get("tuft", 0)))
+		save["chase"] = {}
+		_pay_chase(where)
+		return true
+	var nxt := _other_tuft(int(chase.get("tuft", 0)))
+	chase["hits"] = hits
+	chase["from"] = int(chase.get("tuft", 0))
+	chase["tuft"] = nxt
+	chase["hop"] = Time.get_unix_time_from_system()
+	chase["until"] = float(chase["hop"]) + 25.0
+	_burst_leaves(int(chase["from"]), 12)
+	_burst_leaves(nxt, 18)
+	changed.emit()
+	return true
+
+func _other_tuft(current: int) -> int:
+	var bushes: int = bush_count()
+	var open: Array = []
+	var any: Array = []
+	for i in range(bushes):
+		if i == current:
+			continue
+		any.append(i)
+		if not _tuft_busy(i):
+			open.append(i)
+	var pick: Array = open if not open.is_empty() else any
+	if pick.is_empty():
+		return current
+	return int(pick[rng.randi_range(0, pick.size() - 1)])
+
+func _pay_chase(where: Vector2) -> void:
+	var atlas: int = _atlas_score()
+	var treats: int = 4 + atlas * 3
+	save["treats"] = int(save["treats"]) + treats
+	var bits: PackedStringArray = PackedStringArray(["+%d treats" % treats])
+	if atlas >= 6:
+		var seeds: int = 1 + int(atlas / 12)
+		var bag: Dictionary = save["seeds"]
+		bag["tomato"] = int(bag.get("tomato", 0)) + seeds
+		var seed_line := "%d tomato seed" % seeds
+		if seeds != 1:
+			seed_line = "%d tomato seeds" % seeds
+		bits.append(seed_line)
+	if atlas >= 10:
+		var gold: int = 1 + int(atlas / 16)
+		save["gold"] = int(save.get("gold", 0)) + gold
+		bits.append("%d gold" % gold)
+	if atlas >= 16:
+		var pile: int = 2 + int(atlas / 10)
+		save["stone"] = int(save.get("stone", 0)) + pile
+		save["wood"] = int(save.get("wood", 0)) + pile
+		bits.append("%d stone" % pile)
+		bits.append("%d wood" % pile)
+	tell("The bush gave up. %s." % ", ".join(bits))
+	var chance := 0.03 + float(atlas) * 0.005
+	if rng.randf() < chance:
+		var rarity: int = mini(7, 3 + int(atlas / 8))
+		var count: int = int(data["rarity_count"][rarity])
+		if count > 0:
+			var id: int = _rarity_start(rarity) + rng.randi_range(0, count - 1)
+			_activate(id, where)
+			tell("A %s was hiding in there." % str(data["rarity_name"][rarity]))
+	changed.emit()
+	write_save()
+
 func _queue_rustle(id: int, tuft: int) -> void:
 	var spot: Dictionary = {"id": id, "tuft": tuft, "t": _rustle_time(id), "leaf": 0.0}
 	rustle.append(spot)
@@ -3128,6 +3355,8 @@ func _tuft_busy(index: int) -> bool:
 	for item in _gift_list():
 		if typeof(item) == TYPE_DICTIONARY and int(item.get("tuft", -1)) == index:
 			return true
+	if _chase_on() and int(_chase().get("tuft", -2)) == index:
+		return true
 	return false
 
 func _tick_rustle(delta: float) -> void:
