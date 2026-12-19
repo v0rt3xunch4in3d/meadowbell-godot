@@ -62,6 +62,7 @@ var deeds_button: Button
 var chat_panel: Panel
 var chat_label: Label
 var chat_button: Button
+var soon_button: Button
 var hall_level: Label
 var hall_up: Button
 var worker_panel: Panel
@@ -545,14 +546,19 @@ func _draw_rail() -> void:
 		color = Color("c47a45")
 	elif mat == "steel":
 		color = Color("d5dbe0")
-	var within: int = (level - 1) % 10
-	var thick: float = 10.0 + float(within) * 2.0
-	var inset: float = 210.0 - float(within) * 8.0
+	elif mat == "gilt":
+		color = Color("f0d56a")
+	var within: int = mini(20, level)
+	var thick: float = 8.0 + float(level) * 0.18
+	var inset: float = 220.0 - float(within) * 4.0
 	draw_rect(Rect2(inset, 150.0, 1280.0 - inset * 2.0, thick), color)
 	draw_rect(Rect2(inset, 560.0, 1280.0 - inset * 2.0, thick), color)
 	draw_rect(Rect2(inset, 150.0, thick, 410.0), color)
 	draw_rect(Rect2(1280.0 - inset - thick, 150.0, thick, 410.0), color)
-	draw_string(ThemeDB.fallback_font, Vector2(430, 130), "%s rail %d/40    durability %d" % [mat, level, Game.rail_durability(level)], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	if level >= 40:
+		draw_rect(Rect2(inset + 18.0, 168.0, 1280.0 - (inset + 18.0) * 2.0, 3.0), color.lightened(0.2))
+		draw_rect(Rect2(inset + 18.0, 548.0, 1280.0 - (inset + 18.0) * 2.0, 3.0), color.lightened(0.2))
+	draw_string(ThemeDB.fallback_font, Vector2(390, 130), "%s rail %d/100    durability %d" % [mat, level, Game.rail_durability(level)], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
 
 func _arena_tex() -> Texture2D:
 	var key := Game.rail_art_key(int(Game.save.get("arena_rail", 0)))
@@ -626,17 +632,73 @@ func _draw_exits() -> void:
 		draw_string(ThemeDB.fallback_font, area.position + Vector2(8, 28), str(row["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, glow)
 
 func _draw_drill() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(160, 220), "Yard  %d/%d" % [Game.train_ids.size(), Game.train_slots()], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-	if Game.train_ids.is_empty():
-		draw_string(ThemeDB.fallback_font, Vector2(180, 280), "Dummy", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
-		return
-	for i in range(Game.train_ids.size()):
-		var pet_id: int = int(Game.train_ids[i])
+	var level := Game.yard_level()
+	var mat := Game.yard_material(level)
+	var ring := Color("6b4a2a")
+	if mat == "wood":
+		ring = Color("8a5a32")
+	elif mat == "stone":
+		ring = Color("9aa0a4")
+	elif mat == "copper":
+		ring = Color("c47a45")
+	elif mat == "steel":
+		ring = Color("d5dbe0")
+	elif mat == "gilt":
+		ring = Color("f0d56a")
+	var spots: Array[Vector2] = [
+		Vector2(190, 250), Vector2(400, 250), Vector2(610, 250),
+		Vector2(190, 480), Vector2(400, 480), Vector2(610, 480),
+	]
+	var open: int = Game.train_slots()
+	var drills: Array = Game._drill_list()
+	draw_string(ThemeDB.fallback_font, Vector2(150, 150), "%s yard %d/100    %d/%d training" % [mat, level, drills.size(), open], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("f4efe2"))
+	var gates: Array[int] = [0, 20, 40, 60, 80, 100]
+	for i in range(spots.size()):
+		var center: Vector2 = spots[i]
+		var unlocked := i < open
+		var ink := ring if unlocked else Color(0.35, 0.3, 0.24, 0.45)
+		var radius := 78.0 + float(mini(level, 40)) * 0.15
+		_draw_yard_ring(center, radius, ink, level if unlocked else 0)
+		if not unlocked:
+			draw_string(ThemeDB.fallback_font, center + Vector2(-28, 6), "Lv %d" % gates[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("c8b89a"))
+			continue
+		var drill: Dictionary = {}
+		if i < drills.size() and typeof(drills[i]) == TYPE_DICTIONARY:
+			drill = drills[i]
+		if drill.is_empty():
+			draw_string(ThemeDB.fallback_font, center + Vector2(-24, 6), "Open", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("f4efe2"))
+			continue
+		var pet_id := int(drill.get("id", -1))
+		var dummy_at := center + Vector2(22, 6)
+		_draw_dummy(dummy_at)
 		if pet_id < 0 or pet_id >= Game.creatures.size():
 			continue
-		var bob := _life_bob(pet_id, 2.8, 2.0)
+		var cycle := fposmod(_fx_time() * 0.7 + float(pet_id) * 0.37, 1.0)
+		var slide := 0.0
+		if cycle < 0.22:
+			slide = cycle / 0.22
+		elif cycle < 0.62:
+			slide = 1.0
+		else:
+			slide = 1.0 - (cycle - 0.62) / 0.38
+		var home := center + Vector2(-30, 8)
+		var pet_at := home.lerp(dummy_at + Vector2(-8, 4), slide * 0.7)
 		var creature: Dictionary = Game.creatures[pet_id]
-		_draw_creature(Vector2(150 + i * 110, 400.0 + bob), int(creature["color"]), 2.2, pet_id)
+		_draw_creature(pet_at, int(creature["color"]), 1.35, pet_id, 1.0)
+		if cycle >= 0.28 and cycle <= 0.58:
+			_draw_slash(dummy_at + Vector2(0, -8), (cycle - 0.28) / 0.3, true)
+
+func _draw_yard_ring(center: Vector2, radius: float, color: Color, level: int) -> void:
+	_draw_ellipse(center, radius, radius * 0.42, 0.0, color, 3.0 + float(mini(level, 50)) * 0.04)
+	if level >= 20:
+		_draw_ellipse(center, radius * 0.72, radius * 0.28, 0.0, color.lightened(0.15), 1.5)
+	var posts := mini(8, 2 + int(level / 15))
+	for i in range(posts):
+		var ang := TAU * float(i) / float(maxi(posts, 1))
+		var at := center + Vector2(cos(ang) * radius, sin(ang) * radius * 0.42)
+		draw_line(at, at + Vector2(0, -10 - float(level) * 0.05), color, 2.0)
+		if level >= 40:
+			draw_circle(at + Vector2(0, -12 - float(level) * 0.05), 2.5, Color("f0d56a") if level >= 85 else color.lightened(0.25))
 
 func _tick_strikes(delta: float) -> void:
 	var watching := false
@@ -1582,7 +1644,7 @@ func _build_chat() -> void:
 	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	chat_panel.offset_left = 0
 	chat_panel.offset_right = 0
-	chat_panel.offset_top = -84
+	chat_panel.offset_top = -118
 	chat_panel.offset_bottom = 0
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.09, 0.08, 0.07, 0.64)
@@ -1593,7 +1655,7 @@ func _build_chat() -> void:
 	layer.add_child(chat_panel)
 	chat_label = Label.new()
 	chat_label.position = Vector2(16, 14)
-	chat_label.size = Vector2(900, 68)
+	chat_label.size = Vector2(860, 96)
 	chat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	chat_label.add_theme_font_size_override("font_size", 16)
 	chat_label.add_theme_color_override("font_color", Color("f4efe2"))
@@ -1612,6 +1674,14 @@ func _build_chat() -> void:
 	chat_button.add_theme_font_size_override("font_size", 16)
 	chat_button.pressed.connect(_chat_advance)
 	chat_panel.add_child(chat_button)
+	soon_button = Button.new()
+	soon_button.text = "Go"
+	soon_button.position = Vector2(860, 8)
+	soon_button.size = Vector2(120, 36)
+	soon_button.visible = false
+	soon_button.add_theme_font_size_override("font_size", 16)
+	soon_button.pressed.connect(_go_soon)
+	chat_panel.add_child(soon_button)
 	_pin_chat()
 
 func _pin_chat() -> void:
@@ -1624,7 +1694,9 @@ func _pin_chat() -> void:
 	if skip_button:
 		skip_button.position = Vector2(width - 380, 40)
 	if chat_button:
-		chat_button.position = Vector2(width - 190, 40)
+		chat_button.position = Vector2(width - 190, 70)
+	if soon_button:
+		soon_button.position = Vector2(width - 320, 70)
 
 func _build_build_buttons() -> void:
 	for i in range(6):
@@ -1662,7 +1734,16 @@ func _sync_build_buttons() -> void:
 			continue
 		button.position = rect.position
 		button.size = rect.size
-		button.text = "%s\n%d treats" % [str(buildings[i]["name"]), Game.building_cost_of(i)]
+		var lock := Game.building_lock(i)
+		if lock != "":
+			button.text = "%s\nNot yet" % str(buildings[i]["name"])
+		else:
+			button.text = "%s\n%d treats" % [str(buildings[i]["name"]), Game.building_cost_of(i)]
+
+func _go_soon() -> void:
+	var place := Game.soonest_place()
+	if place != "":
+		Game.go(place)
 
 func _chat_advance() -> void:
 	var step: int = int(Game.save.get("tutorial_step", 0))
@@ -1685,19 +1766,25 @@ func _sync_chat() -> void:
 		chat_label.text = "Animals step out of the grass. Catch one, then follow the notes. The farm is north and the Town Hall is already built."
 		chat_button.visible = true
 		chat_button.text = "Okay"
+		if soon_button:
+			soon_button.visible = false
 	elif step < 6:
 		chat_label.text = Game.hint()
 		chat_button.visible = false
+		if soon_button:
+			soon_button.visible = false
 	elif guide != "":
 		chat_label.text = Game.guide_line()
 		chat_button.visible = true
 		chat_button.text = "Okay"
-	elif Game.toast_left > 0.0 and Game.toast != "":
-		chat_label.text = Game.toast
-		chat_button.visible = false
+		if soon_button:
+			soon_button.visible = false
 	else:
-		chat_label.text = Game.hint()
+		var body := Game.chat_body()
+		chat_label.text = body if body != "" else Game.hint()
 		chat_button.visible = false
+		if soon_button:
+			soon_button.visible = Game.soonest_place() != ""
 
 func _chip(parent: Control, pos: Vector2, color: Color) -> Label:
 	var label := Label.new()
@@ -1851,7 +1938,7 @@ func _fill_deeds() -> void:
 		var label := Label.new()
 		label.mouse_filter = Control.MOUSE_FILTER_STOP
 		if sealed:
-			label.text = "Sealed\nA hidden deed. It names itself once you earn it."
+			label.text = "Sealed\nA hidden page. It names itself once you earn it."
 		else:
 			label.text = "%s\n%s" % [deed["name"], deed["hint"]]
 		label.custom_minimum_size = Vector2(280, 60)
@@ -1864,7 +1951,7 @@ func _fill_deeds() -> void:
 			var claimed: bool = Game.save["deed_claimed"].has(deed["id"])
 			if earned and not claimed:
 				var button := Button.new()
-				var reward: int = 20 if str(deed["id"]) == "first" else maxi(2, int(deed["dust"]))
+				var reward: int = 8 if str(deed["id"]) == "first" else maxi(2, int(deed["dust"]))
 				button.text = "Claim %d" % reward
 				button.custom_minimum_size = Vector2(110, 48)
 				button.add_theme_font_size_override("font_size", 16)
@@ -2067,7 +2154,7 @@ func _fill_desk(index: int) -> void:
 	for i in range(awakened.size()):
 		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
 			continue
-		if Game._worker_slot(i) >= 0 or Game.in_roster(i):
+		if Game._worker_slot(i) >= 0:
 			continue
 		var line := HBoxContainer.new()
 		line.add_child(_name_node(str(Game.creatures[i]["name"]), int(Game.creatures[i]["rarity"]), 16))
@@ -2082,7 +2169,7 @@ func _fill_desk(index: int) -> void:
 			break
 	if shown == 0 and sitting < 0:
 		var none := Label.new()
-		none.text = "Awaken a pet in the spa. Party pets have to leave the party before they can take a desk."
+		none.text = "Awaken a pet in the spa. A click sends a party pet to a desk."
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		place_body.add_child(none)
 
@@ -2126,7 +2213,7 @@ func _fill_workers() -> void:
 	for i in range(awakened.size()):
 		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
 			continue
-		if Game._worker_slot(i) >= 0 or Game.in_roster(i):
+		if Game._worker_slot(i) >= 0:
 			continue
 		var creature: Dictionary = Game.creatures[i]
 		var line := HBoxContainer.new()
@@ -2142,71 +2229,71 @@ func _fill_workers() -> void:
 			break
 	if found == 0:
 		var empty := Label.new()
-		empty.text = "No free awakened pets. Party pets have to leave the party before they can take a desk."
+		empty.text = "No free awakened pets."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		worker_list.add_child(empty)
 
 func _fill_train() -> void:
 	_clear(train_list)
 	train_bars.clear()
-	var rail: int = int(Game.save.get("arena_rail", 0))
+	var level := Game.yard_level()
 	var head := Label.new()
-	head.text = "Yard %d/%d    XP x%.2f from the arena rail" % [Game.train_ids.size(), Game.train_slots(), 1.0 + float(rail) * 0.05]
+	head.text = "Yard %d/100    slots %d/6\nShort visits pay a little more XP per second. A long drill pays much more if you will be away." % [level, Game.train_slots()]
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head.custom_minimum_size = Vector2(430, 40)
-	head.add_theme_font_size_override("font_size", 16)
+	head.custom_minimum_size = Vector2(430, 64)
+	head.add_theme_font_size_override("font_size", 15)
+	head.add_theme_color_override("font_color", Color("f4efe2"))
 	train_list.add_child(head)
+	if level < 100:
+		var raise := Button.new()
+		raise.text = "Raise yard  %d treats" % Game.yard_cost(level)
+		raise.custom_minimum_size = Vector2(280, 36)
+		raise.pressed.connect(Game.upgrade_yard)
+		train_list.add_child(raise)
+	var now := Time.get_unix_time_from_system()
+	for item in Game._drill_list():
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var drill: Dictionary = item
+		var pet_id := int(drill.get("id", -1))
+		if pet_id < 0 or pet_id >= Game.creatures.size():
+			continue
+		var left := maxi(0, int(ceil(float(drill.get("ready", now)) - now)))
+		var row := Label.new()
+		row.text = "%s  %s  %s" % [str(Game.creatures[pet_id]["name"]), str(drill.get("len", "")), _clock(left)]
+		row.add_theme_font_size_override("font_size", 15)
+		row.add_theme_color_override("font_color", Color("f4efe2"))
+		train_list.add_child(row)
 	var ids: Array = Game.roster_ids()
-	if ids.is_empty():
+	if ids.is_empty() and Game._drill_list().is_empty():
 		var empty := Label.new()
-		empty.text = "Catch a pet, put them in the party at the Town Hall, then send them here."
+		empty.text = "Catch a pet. Free pets join the party, and the party trains here."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty.custom_minimum_size = Vector2(440, 70)
-		empty.add_theme_font_size_override("font_size", 20)
+		empty.custom_minimum_size = Vector2(440, 50)
+		empty.add_theme_font_size_override("font_size", 16)
+		empty.add_theme_color_override("font_color", Color("f4efe2"))
 		train_list.add_child(empty)
 		return
 	for id in ids:
 		var pet_id: int = int(id)
 		if pet_id < 0 or pet_id >= Game.creatures.size():
 			continue
+		if Game.train_ids.has(pet_id):
+			continue
 		var creature: Dictionary = Game.creatures[pet_id]
-		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", _box_style(Color(0.16, 0.13, 0.09, 0.96)))
 		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 8)
-		row.add_child(line)
-		line.add_child(_name_node(str(creature["name"]).substr(0, 14), int(creature["rarity"]), 16))
-		var lv := Label.new()
-		lv.text = "Lv %d" % Game.pet_level(pet_id)
-		lv.custom_minimum_size = Vector2(52, 36)
-		lv.add_theme_font_size_override("font_size", 16)
-		lv.add_theme_color_override("font_color", Color("f4efe2"))
-		line.add_child(lv)
-		var bar_box := Control.new()
-		bar_box.custom_minimum_size = Vector2(100, 36)
-		var back := ColorRect.new()
-		back.color = Color("2a2118")
-		back.position = Vector2(0, 13)
-		back.size = Vector2(96, 10)
-		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar_box.add_child(back)
-		var fill := ColorRect.new()
-		fill.color = Color("e2c48a")
-		fill.position = Vector2(1, 14)
-		fill.size = Vector2(94.0 * Game.xp_ratio(pet_id), 8)
-		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar_box.add_child(fill)
-		line.add_child(bar_box)
-		train_bars.append({"id": pet_id, "fill": fill})
-		var button := Button.new()
-		var training: bool = Game.train_ids.has(pet_id)
+		line.add_theme_constant_override("separation", 4)
+		line.add_child(_name_node(str(creature["name"]).substr(0, 12), int(creature["rarity"]), 14))
 		var busy := Game.job_of(pet_id)
-		button.text = "Stop" if training else ("Busy" if busy != "" else "Train")
-		button.disabled = busy != "" and not training
-		button.custom_minimum_size = Vector2(90, 36)
-		button.pressed.connect(Game.start_drill.bind(pet_id))
-		line.add_child(button)
-		train_list.add_child(row)
+		for kind in ["short", "mid", "long"]:
+			var button := Button.new()
+			button.text = kind.capitalize()
+			button.disabled = busy != ""
+			button.custom_minimum_size = Vector2(70, 32)
+			button.add_theme_font_size_override("font_size", 13)
+			button.pressed.connect(Game.start_drill.bind(pet_id, kind))
+			line.add_child(button)
+		train_list.add_child(line)
 
 func _fill_arena() -> void:
 	_clear(arena_list)
@@ -2494,7 +2581,7 @@ func _build_deeds() -> void:
 	deeds_panel.add_theme_stylebox_override("panel", paper)
 	layer.add_child(deeds_panel)
 	var title := Label.new()
-	title.text = "Deeds"
+	title.text = "World Atlas"
 	title.position = Vector2(16, 10)
 	title.size = Vector2(220, 36)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE

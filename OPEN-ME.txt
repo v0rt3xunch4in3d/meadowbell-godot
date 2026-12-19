@@ -16,17 +16,15 @@ If Godot asks to upgrade the project, click OK. That is normal.
 What you will play
 ------------------
 A small pixel-style meadow. A window explains the goal. Click Okay.
-Animals walk out of the grass. Click one to catch it.
-Open Deeds and press Claim on First bell. You get 20 treats.
-Open Buildings and buy the Town Hall, then the Health Spa.
-A path appears at the top. Click it to go to the farm.
-Click your animal and press Tend. The first care is instant.
-After that, care takes time: about 10 seconds for the most common animals and up to 10 minutes for the rarest.
+Animals walk out of the grass. Click one to catch it. A new low quality pet pays 1 treat.
+Open the Town Hall. The World Atlas is on the left. Claim First bell for 8 treats.
+On the farm, build the Health Spa. Put the pet in a bed. The first rest is 10 seconds.
+Later rests take longer. The spa's level brings that time back down.
+New places open only after you have used the one you are in. The meadow keeps its pets when you leave.
 
 Your progress saves by itself in Godot's user folder. The browser game save is separate.
 
-This first Godot version is the opening of the game: field, deeds, buildings, farm, and care.
-The other regions are named and locked until you earn them. Training, the portal, the mine, the forest, and the stair come in the next passes. The creature list of 1,000 is already in the project.
+This version is the opening loop: field, World Atlas, spa, then later the garden, yard, and arena once you have earned them.
 
 Pictures
 --------
