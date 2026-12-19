@@ -245,6 +245,13 @@ func tend(pet_id: int) -> void:
 	if float(rest[pet_id]) > Time.get_unix_time_from_system():
 		tell("Already in a bed.")
 		return
+	if in_roster(pet_id):
+		tell("Take them out of the party first.")
+		return
+	var busy := job_of(pet_id)
+	if busy != "":
+		tell("They are %s." % busy)
+		return
 	var rarity: int = int(creatures[pet_id]["rarity"])
 	if rarity < 0 or rarity >= needs.size():
 		return
@@ -594,6 +601,7 @@ func _fresh_save() -> Dictionary:
 		"forest_best": 0,
 		"active_clears": 0,
 		"passive_clears": 0,
+		"roster": [],
 	}
 
 func _heal_save() -> void:
@@ -874,11 +882,11 @@ func open_count(rarity: int) -> int:
 		return 0
 	var counts: Array = data["rarity_count"]
 	if int(save.get("tutorial_step", 0)) < 6:
-		return 10 if rarity == 0 else 0
+		return 12 if rarity == 0 else 0
 	var dust: int = int(save.get("stardust", 0))
 	var amount := 0
 	if rarity == 0:
-		amount = 8 + dust * 2
+		amount = 18 + dust * 2
 	elif rarity == 1:
 		amount = 1 + int(dust / 4)
 	elif rarity == 2:
@@ -962,6 +970,9 @@ func hall_worker(slot: int) -> int:
 func pick_worker(pet_id: int) -> void:
 	if pet_id < 0 or pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
 		return
+	if in_roster(pet_id):
+		tell("Take them out of the party first.")
+		return
 	if _worker_slot(pet_id) >= 0:
 		tell("That pet is already at a desk.")
 		return
@@ -981,6 +992,10 @@ func use_slot(slot: int) -> void:
 		return
 	if hall_pick < 0:
 		tell("Choose an awakened pet below first.")
+		return
+	if in_roster(hall_pick):
+		hall_pick = -1
+		tell("Take them out of the party first.")
 		return
 	if _worker_slot(hall_pick) >= 0:
 		hall_pick = -1
@@ -1040,6 +1055,9 @@ func assign_desk(index: int, pet_id: int) -> void:
 		write_save()
 		return
 	if pet_id >= save["awakened"].size() or int(save["awakened"][pet_id]) <= 0:
+		return
+	if in_roster(pet_id):
+		tell("Take them out of the party first.")
 		return
 	var busy: int = _worker_slot(pet_id)
 	if busy >= 0 and busy != 100 + index:
@@ -1345,6 +1363,114 @@ func _heal_field() -> void:
 		save["active_clears"] = 0
 	if not save.has("passive_clears"):
 		save["passive_clears"] = 0
+	_heal_roster()
+
+func _heal_roster() -> void:
+	if typeof(save.get("roster")) != TYPE_ARRAY:
+		save["roster"] = []
+	var clean: Array = []
+	var times: Array = save["times"]
+	for id in save["roster"]:
+		var pet := int(id)
+		if pet < 0 or pet >= times.size() or int(times[pet]) <= 0:
+			continue
+		if clean.has(pet):
+			continue
+		clean.append(pet)
+		if clean.size() >= 6:
+			break
+	save["roster"] = clean
+
+func in_roster(pet_id: int) -> bool:
+	return typeof(save.get("roster")) == TYPE_ARRAY and save["roster"].has(pet_id)
+
+func roster_ids() -> Array:
+	var ids: Array = []
+	if typeof(save.get("roster")) != TYPE_ARRAY:
+		return ids
+	var times: Array = save["times"]
+	for id in save["roster"]:
+		var pet := int(id)
+		if pet >= 0 and pet < times.size() and int(times[pet]) > 0:
+			ids.append(pet)
+	return ids
+
+func caught_ids() -> Array:
+	var ids: Array = []
+	if save.is_empty() or not save.has("times"):
+		return ids
+	var times: Array = save["times"]
+	for i in range(mini(times.size(), creatures.size())):
+		if int(times[i]) > 0:
+			ids.append(i)
+	return ids
+
+func job_of(pet_id: int) -> String:
+	if pet_id < 0:
+		return ""
+	if _worker_slot(pet_id) >= 0:
+		return "working" if _worker_slot(pet_id) >= 100 else "at a hall desk"
+	if save.has("rest_until") and pet_id < save["rest_until"].size() and float(save["rest_until"][pet_id]) > Time.get_unix_time_from_system():
+		return "resting"
+	if train_ids.has(pet_id):
+		return "training"
+	var battle: Dictionary = save["battle"] if typeof(save.get("battle")) == TYPE_DICTIONARY else {}
+	if str(battle.get("mode", "")) != "":
+		var party: Array = battle["party"] if typeof(battle.get("party")) == TYPE_ARRAY else []
+		var picked: Array = battle["picked"] if typeof(battle.get("picked")) == TYPE_ARRAY else []
+		if party.has(pet_id) or picked.has(pet_id):
+			return "fighting"
+	if typeof(save.get("runs")) == TYPE_DICTIONARY:
+		for place in ["mine", "forest"]:
+			var run: Dictionary = save["runs"][place]
+			if typeof(run) == TYPE_DICTIONARY and int(run.get("level", 0)) > 0:
+				var pets: Array = run["pets"] if typeof(run.get("pets")) == TYPE_ARRAY else []
+				if pets.has(pet_id):
+					return "out in the mine" if place == "mine" else "out in the forest"
+	return ""
+
+func toggle_roster(pet_id: int) -> void:
+	if save.is_empty() or pet_id < 0 or pet_id >= save["times"].size() or int(save["times"][pet_id]) <= 0:
+		return
+	_heal_roster()
+	var roster: Array = save["roster"]
+	var pet_name := str(creatures[pet_id]["name"])
+	if roster.has(pet_id):
+		var busy := job_of(pet_id)
+		if busy != "":
+			tell("%s is %s. Bring them back before they leave the party." % [pet_name, busy])
+			return
+		roster.erase(pet_id)
+		_drop_pending(pet_id)
+		tell("%s steps out of the party." % pet_name)
+	else:
+		var busy_now := job_of(pet_id)
+		if busy_now != "":
+			tell("%s is %s." % [pet_name, busy_now])
+			return
+		if roster.size() >= 6:
+			tell("The party holds 6.")
+			return
+		roster.append(pet_id)
+		tell("%s joins the party." % pet_name)
+	changed.emit()
+	write_save()
+
+func _drop_pending(pet_id: int) -> void:
+	if train_ids.has(pet_id):
+		train_ids.erase(pet_id)
+	if typeof(save.get("battle")) == TYPE_DICTIONARY:
+		var battle: Dictionary = save["battle"]
+		if str(battle.get("mode", "")) == "" and typeof(battle.get("picked")) == TYPE_ARRAY and battle["picked"].has(pet_id):
+			battle["picked"].erase(pet_id)
+	if typeof(save.get("runs")) == TYPE_DICTIONARY:
+		for place in ["mine", "forest"]:
+			var run: Dictionary = save["runs"][place]
+			if typeof(run) != TYPE_DICTIONARY or int(run.get("level", 0)) > 0:
+				continue
+			var pets: Array = run["pets"] if typeof(run.get("pets")) == TYPE_ARRAY else []
+			if pets.has(pet_id):
+				pets.erase(pet_id)
 
 func _tuft_pos(index: int) -> Vector2:
 	var spots: Array[Vector2] = [
@@ -1578,6 +1704,13 @@ func select_trainer(pet_id: int) -> void:
 		tell("%s steps off the dummy." % str(creatures[pet_id]["name"]))
 		changed.emit()
 		return
+	if not in_roster(pet_id):
+		tell("Put them in the party at the Town Hall first.")
+		return
+	var busy := job_of(pet_id)
+	if busy != "":
+		tell("%s is %s." % [str(creatures[pet_id]["name"]), busy])
+		return
 	var cap: int = train_slots()
 	if train_ids.size() >= cap:
 		tell("The yard holds %d. Raise the arena rail for more." % cap)
@@ -1747,6 +1880,12 @@ func toggle_run_pet(place: String, pet_id: int) -> void:
 	var pets: Array = run["pets"]
 	if pets.has(pet_id):
 		pets.erase(pet_id)
+	elif not in_roster(pet_id):
+		tell("Put them in the party at the Town Hall first.")
+		return
+	elif job_of(pet_id) != "":
+		tell("%s is %s." % [str(creatures[pet_id]["name"]), job_of(pet_id)])
+		return
 	elif pets.size() >= 6:
 		tell("Six pets is the limit.")
 		return
@@ -1763,6 +1902,25 @@ func start_run(place: String, level: int) -> void:
 	if pets.is_empty():
 		tell("Choose pets first.")
 		return
+	for id in pets:
+		var pet_id := int(id)
+		if pet_id < 0 or pet_id >= creatures.size() or not in_roster(pet_id):
+			tell("Only party pets can go.")
+			return
+		if train_ids.has(pet_id):
+			tell("%s is training." % str(creatures[pet_id]["name"]))
+			return
+		var other := "forest" if place == "mine" else "mine"
+		var other_run: Dictionary = run_of(other)
+		var other_pets: Array = other_run["pets"] if typeof(other_run.get("pets")) == TYPE_ARRAY else []
+		if int(other_run.get("level", 0)) > 0 and other_pets.has(pet_id):
+			tell("%s is already out." % str(creatures[pet_id]["name"]))
+			return
+		var battle: Dictionary = save["battle"] if typeof(save.get("battle")) == TYPE_DICTIONARY else {}
+		var fighting: Array = battle["party"] if typeof(battle.get("party")) == TYPE_ARRAY else []
+		if str(battle.get("mode", "")) != "" and fighting.has(pet_id):
+			tell("%s is fighting." % str(creatures[pet_id]["name"]))
+			return
 	run["level"] = level
 	run["until"] = Time.get_unix_time_from_system() + float(challenge_time(level))
 	run["ready"] = false
@@ -1897,6 +2055,12 @@ func toggle_pick(pet_id: int) -> void:
 	var picked: Array = save["battle"]["picked"]
 	if picked.has(pet_id):
 		picked.erase(pet_id)
+	elif not in_roster(pet_id):
+		tell("Put them in the party at the Town Hall first.")
+		return
+	elif job_of(pet_id) != "":
+		tell("%s is %s." % [str(creatures[pet_id]["name"]), job_of(pet_id)])
+		return
 	elif picked.size() >= 6:
 		tell("Six pets is the limit.")
 		return
@@ -1924,6 +2088,15 @@ func start_battle(tier: int) -> void:
 	if picked.is_empty():
 		tell("Choose at least one pet.")
 		return
+	for id in picked:
+		var check_id := int(id)
+		if not in_roster(check_id):
+			tell("Only party pets can fight.")
+			return
+		var busy := job_of(check_id)
+		if busy != "":
+			tell("%s is %s." % [str(creatures[check_id]["name"]), busy])
+			return
 	var enemy: Dictionary = _enemy(tier, pending_mode)
 	var hp: Array = []
 	var mx: Array = []
@@ -2117,7 +2290,7 @@ func _free_awakened(limit: int) -> Array:
 	for i in range(awakened.size()):
 		if int(awakened[i]) <= 0:
 			continue
-		if _worker_slot(i) >= 0:
+		if in_roster(i) or _worker_slot(i) >= 0 or job_of(i) != "":
 			continue
 		out.append(i)
 		if out.size() >= limit:
@@ -2490,7 +2663,7 @@ func treatable_ids() -> Array:
 	var rest: Array = save["rest_until"]
 	var now: float = Time.get_unix_time_from_system()
 	for i in range(times.size()):
-		if int(times[i]) > 0 and int(awakened[i]) == 0 and float(rest[i]) <= now:
+		if int(times[i]) > 0 and int(awakened[i]) == 0 and float(rest[i]) <= now and not in_roster(i) and job_of(i) == "":
 			ids.append(i)
 	return ids
 

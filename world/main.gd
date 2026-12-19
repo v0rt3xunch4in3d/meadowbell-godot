@@ -113,6 +113,10 @@ var _deed_dragging := false
 var bush_tex: Array = []
 var cat_tex: Array = []
 var dog_tex: Array = []
+var pet_packs: Array = []
+var party_panel: Panel
+var party_active: VBoxContainer
+var party_bench: VBoxContainer
 var icon_heart: Texture2D
 var icon_swords: Texture2D
 var icon_shield: Texture2D
@@ -148,6 +152,7 @@ func _ready() -> void:
 	]
 	cat_tex = _load_cats()
 	dog_tex = _load_dogs()
+	_load_pet_packs()
 	icon_heart = _opt_tex("res://art/icons/heart.png")
 	icon_swords = _opt_tex("res://art/icons/swords.png")
 	icon_shield = _opt_tex("res://art/icons/shield.png")
@@ -265,6 +270,31 @@ func _load_cats() -> Array:
 
 func _load_dogs() -> Array:
 	return _load_pack("res://art/dogs", "res://world/dog_art.gd")
+
+func _art_helper(script_path: String):
+	if not ResourceLoader.exists(script_path):
+		return null
+	var packed: Resource = load(script_path)
+	if packed is GDScript and (packed as GDScript).can_instantiate():
+		return (packed as GDScript).new()
+	return null
+
+func _load_pet_packs() -> void:
+	pet_packs = [cat_tex, dog_tex]
+	var kinds: Array = ["bird", "axolotl", "butterfly", "dragon", "phoenix", "wolf", "bear", "fish"]
+	var folders: Array = ["res://art/birds", "res://art/axolotls", "res://art/butterflies", "res://art/dragons", "res://art/phoenixes", "res://art/wolves", "res://art/bears", "res://art/fish"]
+	var helper_a = _art_helper("res://world/wild_art.gd")
+	var helper_b = _art_helper("res://world/wild_more.gd")
+	var coats: Array = ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]
+	for i in range(kinds.size()):
+		var helper = helper_a if i < 4 else helper_b
+		var pack: Array = []
+		for coat in coats:
+			var tex: Texture2D = _png_bytes("%s/%s.png" % [str(folders[i]), str(coat)])
+			if tex == null and helper != null:
+				tex = helper.make(str(kinds[i]), str(coat))
+			pack.append(tex)
+		pet_packs.append(pack)
 
 func _load_pack(folder: String, script_path: String) -> Array:
 	var coats: Array = ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]
@@ -654,11 +684,9 @@ func _cat_sprite(pet_id: int) -> Texture2D:
 		return null
 	var creature: Dictionary = Game.creatures[pet_id]
 	var species: int = int(creature.get("species", 0))
-	var pack: Array = cat_tex
-	if species == 2 or species == 3:
-		pack = dog_tex
-	elif species > 1:
+	if species < 0 or species >= pet_packs.size():
 		return null
+	var pack: Array = pet_packs[species]
 	if pack.is_empty():
 		return null
 	var color_index: int = int(creature.get("color", 0))
@@ -706,6 +734,7 @@ func _build_ui() -> void:
 	field_panel = _panel(Vector2(16, 78), Vector2(520, 410))
 	field_list = _list_in(field_panel, "Field purchases")
 	_build_deeds()
+	_build_party()
 	buildings_panel = _panel(Vector2(360, 70), Vector2(760, 470))
 	building_list = _list_in(buildings_panel, "Buildings")
 	intro_panel = Panel.new()
@@ -1634,7 +1663,7 @@ func _fill_desk(index: int) -> void:
 	for i in range(awakened.size()):
 		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
 			continue
-		if Game._worker_slot(i) >= 0:
+		if Game._worker_slot(i) >= 0 or Game.in_roster(i):
 			continue
 		var line := HBoxContainer.new()
 		line.add_child(_name_node(str(Game.creatures[i]["name"]), int(Game.creatures[i]["rarity"]), 16))
@@ -1649,7 +1678,7 @@ func _fill_desk(index: int) -> void:
 			break
 	if shown == 0 and sitting < 0:
 		var none := Label.new()
-		none.text = "Awaken a pet in the spa, then assign them here."
+		none.text = "Awaken a pet in the spa. Party pets have to leave the party before they can take a desk."
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		place_body.add_child(none)
 
@@ -1693,7 +1722,7 @@ func _fill_workers() -> void:
 	for i in range(awakened.size()):
 		if int(awakened[i]) <= 0 or i >= Game.creatures.size():
 			continue
-		if Game._worker_slot(i) >= 0:
+		if Game._worker_slot(i) >= 0 or Game.in_roster(i):
 			continue
 		var creature: Dictionary = Game.creatures[i]
 		var line := HBoxContainer.new()
@@ -1709,7 +1738,7 @@ func _fill_workers() -> void:
 			break
 	if found == 0:
 		var empty := Label.new()
-		empty.text = "No awakened pets are waiting. Care for one in the spa first."
+		empty.text = "No free awakened pets. Party pets have to leave the party before they can take a desk."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		worker_list.add_child(empty)
 
@@ -1723,10 +1752,10 @@ func _fill_train() -> void:
 	head.custom_minimum_size = Vector2(430, 40)
 	head.add_theme_font_size_override("font_size", 16)
 	train_list.add_child(head)
-	var ids: Array = Game.trainable_ids()
+	var ids: Array = Game.roster_ids()
 	if ids.is_empty():
 		var empty := Label.new()
-		empty.text = "Catch a pet in the field, then send them here."
+		empty.text = "Catch a pet, put them in the party at the Town Hall, then send them here."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty.custom_minimum_size = Vector2(440, 70)
 		empty.add_theme_font_size_override("font_size", 20)
@@ -1766,7 +1795,10 @@ func _fill_train() -> void:
 		line.add_child(bar_box)
 		train_bars.append({"id": pet_id, "fill": fill})
 		var button := Button.new()
-		button.text = "Stop" if Game.train_ids.has(pet_id) else "Train"
+		var training: bool = Game.train_ids.has(pet_id)
+		var busy := Game.job_of(pet_id)
+		button.text = "Stop" if training else ("Busy" if busy != "" else "Train")
+		button.disabled = busy != "" and not training
 		button.custom_minimum_size = Vector2(90, 36)
 		button.pressed.connect(Game.start_drill.bind(pet_id))
 		line.add_child(button)
@@ -1795,10 +1827,10 @@ func _fill_arena() -> void:
 	passive.pressed.connect(Game.choose_mode.bind("passive"))
 	modes.add_child(passive)
 	var picked: Array = battle["picked"] if typeof(battle.get("picked")) == TYPE_ARRAY else []
-	var ids: Array = Game.trainable_ids()
+	var ids: Array = Game.roster_ids()
 	if ids.is_empty():
 		var empty := Label.new()
-		empty.text = "Catch a pet before you can field a party."
+		empty.text = "Put pets in the party at the Town Hall before a fight."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		arena_list.add_child(empty)
 	for id in ids:
@@ -1815,7 +1847,9 @@ func _fill_arena() -> void:
 		lv.add_theme_color_override("font_color", Color("f4efe2"))
 		line.add_child(lv)
 		var button := Button.new()
-		button.text = "Out" if picked.has(pet_id) else "Bring"
+		var busy := Game.job_of(pet_id)
+		button.text = "Out" if picked.has(pet_id) else ("Busy" if busy != "" else "Bring")
+		button.disabled = busy != "" and not picked.has(pet_id)
 		button.custom_minimum_size = Vector2(110, 40)
 		button.pressed.connect(Game.toggle_pick.bind(pet_id))
 		line.add_child(button)
@@ -1881,6 +1915,7 @@ func _refresh_now() -> void:
 		if hall_up.visible:
 			hall_up.text = "Up %d" % Game.building_cost_of(here)
 	deeds_panel.visible = playing and Game.scene_id == "hall" and not sheet
+	party_panel.visible = playing and Game.scene_id == "hall" and not sheet and not Game.workers_open
 	worker_panel.visible = playing and Game.scene_id == "hall" and Game.workers_open and not sheet
 	var outing := playing and not sheet and (Game.scene_id == "mine" or Game.scene_id == "forest")
 	back_button.visible = playing and not sheet and (inside or outing)
@@ -1926,6 +1961,8 @@ func _refresh_now() -> void:
 		_fill_field()
 	if worker_panel.visible:
 		_fill_workers()
+	if party_panel.visible:
+		_fill_party()
 	if train_panel.visible:
 		_fill_train()
 	if arena_panel.visible:
@@ -1935,6 +1972,108 @@ func _refresh_now() -> void:
 	if seed_panel.visible:
 		_fill_seeds()
 	queue_redraw()
+
+func _build_party() -> void:
+	party_panel = Panel.new()
+	party_panel.position = Vector2(720, 68)
+	party_panel.size = Vector2(540, 540)
+	party_panel.visible = false
+	party_panel.z_index = 6
+	party_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	party_panel.add_theme_stylebox_override("panel", _box_style(Color(0.09, 0.08, 0.06, 0.94)))
+	layer.add_child(party_panel)
+	var title := Label.new()
+	title.text = "Party"
+	title.position = Vector2(16, 8)
+	title.size = Vector2(500, 28)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color("f4efe2"))
+	party_panel.add_child(title)
+	party_active = _party_column(Vector2(12, 40), "Active")
+	party_bench = _party_column(Vector2(276, 40), "Bench")
+
+func _party_column(pos: Vector2, title: String) -> VBoxContainer:
+	var head := Label.new()
+	head.text = title
+	head.position = pos
+	head.size = Vector2(240, 22)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_theme_font_size_override("font_size", 16)
+	head.add_theme_color_override("font_color", Color("e6c27a"))
+	party_panel.add_child(head)
+	var scroll := ScrollContainer.new()
+	scroll.position = pos + Vector2(0, 24)
+	scroll.size = Vector2(250, 460)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	party_panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.custom_minimum_size = Vector2(230, 0)
+	list.add_theme_constant_override("separation", 4)
+	scroll.add_child(list)
+	return list
+
+func _fill_party() -> void:
+	_clear(party_active)
+	_clear(party_bench)
+	var active: Array = Game.roster_ids()
+	var note := Label.new()
+	note.text = "With you  %d/6" % active.size()
+	note.add_theme_font_size_override("font_size", 14)
+	note.add_theme_color_override("font_color", Color("f4efe2"))
+	party_active.add_child(note)
+	if active.is_empty():
+		var empty := Label.new()
+		empty.text = "Click a caught pet on the bench."
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.custom_minimum_size = Vector2(220, 40)
+		empty.add_theme_font_size_override("font_size", 13)
+		empty.add_theme_color_override("font_color", Color("c8b89a"))
+		party_active.add_child(empty)
+	for id in active:
+		party_active.add_child(_party_row(int(id), true))
+	var bench_note := Label.new()
+	bench_note.text = "Not in the party"
+	bench_note.add_theme_font_size_override("font_size", 14)
+	bench_note.add_theme_color_override("font_color", Color("f4efe2"))
+	party_bench.add_child(bench_note)
+	var shown := 0
+	for id in Game.caught_ids():
+		var pet_id := int(id)
+		if Game.in_roster(pet_id):
+			continue
+		party_bench.add_child(_party_row(pet_id, false))
+		shown += 1
+		if shown >= 80:
+			break
+	if shown == 0:
+		var none := Label.new()
+		none.text = "Catch a pet in the field."
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.custom_minimum_size = Vector2(220, 36)
+		none.add_theme_font_size_override("font_size", 13)
+		none.add_theme_color_override("font_color", Color("c8b89a"))
+		party_bench.add_child(none)
+
+func _party_row(pet_id: int, active: bool) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 4)
+	var creature: Dictionary = Game.creatures[pet_id]
+	line.add_child(_name_node(str(creature["name"]).substr(0, 14), int(creature["rarity"]), 13))
+	var button := Button.new()
+	var busy := Game.job_of(pet_id)
+	if active:
+		button.text = "Busy" if busy != "" else "Bench"
+		button.disabled = busy != ""
+	else:
+		button.text = "Busy" if busy != "" else "Party"
+		button.disabled = busy != ""
+	button.custom_minimum_size = Vector2(70, 28)
+	button.add_theme_font_size_override("font_size", 13)
+	if not button.disabled:
+		button.pressed.connect(Game.toggle_roster.bind(pet_id))
+	line.add_child(button)
+	return line
 
 func _build_deeds() -> void:
 	deeds_panel = Panel.new()
@@ -2065,11 +2204,11 @@ func _fill_runs() -> void:
 		pick.pressed.connect(_pick_run.bind(level))
 		line.add_child(pick)
 		challenge_list.add_child(line)
-	var ids: Array = Game.trainable_ids()
+	var ids: Array = Game.roster_ids()
 	var chosen: Array = run["pets"]
 	if ids.is_empty():
 		var empty := Label.new()
-		empty.text = "Catch pets before you can send them."
+		empty.text = "Put pets in the party at the Town Hall before sending them."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		challenge_list.add_child(empty)
 	for id in ids:
@@ -2084,7 +2223,9 @@ func _fill_runs() -> void:
 		pet_lv.add_theme_font_size_override("font_size", 14)
 		pet_line.add_child(pet_lv)
 		var send := Button.new()
-		send.text = "Out" if chosen.has(pet_id) else "Send"
+		var busy := Game.job_of(pet_id)
+		send.text = "Out" if chosen.has(pet_id) else ("Busy" if busy != "" else "Send")
+		send.disabled = busy != "" and not chosen.has(pet_id)
 		send.custom_minimum_size = Vector2(90, 32)
 		send.pressed.connect(Game.toggle_run_pet.bind(place, pet_id))
 		pet_line.add_child(send)
