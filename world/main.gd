@@ -95,6 +95,7 @@ var beat_r := 34.0
 var note_hold := false
 var seen_acc := -1.0
 var round_age := 999.0
+var motion_ghosts: Dictionary = {}
 var challenge_panel: Panel
 var challenge_list: VBoxContainer
 var seed_panel: Panel
@@ -242,6 +243,7 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, 1280, 720), Color("241e14"))
 	if not Game.at_menu and not _sheet_open():
 		_draw_exits()
+	_draw_catch_stars()
 
 func _paint(tex: Texture2D) -> void:
 	if tex == null:
@@ -284,6 +286,7 @@ func _art_helper(script_path: String):
 
 func _load_pet_packs() -> void:
 	pet_packs = [cat_tex, dog_tex]
+	# Pack index is the catalog species: cat, dog, bird, axolotl, butterfly, wolf, bear, fish, dragon, phoenix.
 	var kinds: Array = ["bird", "axolotl", "butterfly", "wolf", "bear", "fish", "dragon", "phoenix"]
 	var folders: Array = ["res://art/birds", "res://art/axolotls", "res://art/butterflies", "res://art/wolves", "res://art/bears", "res://art/fish", "res://art/dragons", "res://art/phoenixes"]
 	var helper_a = _art_helper("res://world/wild_art.gd")
@@ -791,26 +794,295 @@ func _spa_blink(pet_id: int) -> bool:
 
 func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1, face: float = 1.0, blink: bool = false) -> void:
 	var tex := _cat_sprite(pet_id)
+	var rarity := _pet_rarity(pet_id)
+	var power := _effect_power(pet_id)
+	var px := _pet_px(scale)
 	var face_x := -1.0 if face < 0.0 else 1.0
+	if rarity == 10 and tex != null:
+		_paint_ghosts(tex, px, pet_id, power)
+		if _moving_scene():
+			_remember_ghost(pet_id, pos, face_x)
 	draw_set_transform(pos, 0.0, Vector2(face_x, 1.0))
 	if tex != null:
-		var px := 112.0
-		if scale >= 2.5:
-			px = 128.0
-		elif scale < 1.5:
-			px = 72.0
-		draw_texture_rect(tex, Rect2(-px * 0.5, -px * 0.62, px, px), false)
+		_draw_rarity_back(tex, px, rarity, power, pet_id)
+		_draw_rarity_body(tex, px, rarity, power, pet_id)
 		if blink:
 			_draw_blink(px, color_index, pet_id)
+		_draw_rarity_front(px, rarity, power, pet_id)
 	else:
 		var color := Game.color_of(color_index)
+		if rarity == 0:
+			color = color.darkened(0.16 * power)
 		draw_rect(Rect2(Vector2(-8, -6) * scale, Vector2(16, 12) * scale), color)
 		draw_rect(Rect2(Vector2(-8, -10) * scale, Vector2(4, 4) * scale), color)
 		draw_rect(Rect2(Vector2(4, -10) * scale, Vector2(4, 4) * scale), color)
 		draw_rect(Rect2(Vector2(6, -2) * scale, Vector2(6, 3) * scale), color.darkened(0.2))
 		if blink:
 			draw_rect(Rect2(-6.0 * scale, -7.0 * scale, 12.0 * scale, 2.0 * scale), Color(0.08, 0.06, 0.05))
+		_draw_rarity_front(px, rarity, power, pet_id)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _pet_px(scale: float) -> float:
+	if scale >= 2.5:
+		return 128.0
+	if scale < 1.5:
+		return 72.0
+	return 112.0
+
+func _pet_rarity(pet_id: int) -> int:
+	if pet_id < 0 or pet_id >= Game.creatures.size():
+		return 1
+	return int(Game.creatures[pet_id].get("rarity", 1))
+
+func _effect_power(_pet_id: int) -> float:
+	# Evolution will multiply this later. Every rarity effect uses it for size, count, and reach.
+	return 1.0
+
+func _fx_time() -> float:
+	return float(Time.get_ticks_msec()) * 0.001
+
+func _moving_scene() -> bool:
+	if Game.scene_id == "train":
+		return true
+	return Game.scene_id == "arena" and Game.battle_running()
+
+func _draw_rarity_back(tex: Texture2D, px: float, rarity: int, power: float, pet_id: int) -> void:
+	var body := Vector2(0.0, -px * 0.28)
+	if rarity == 2:
+		_draw_silhouette(tex, px, 2.2 * power, Color(0.08, 0.05, 0.03, 0.95))
+		_draw_silhouette(tex, px, 4.0 * power, Color(0.95, 0.9, 0.75, 0.55))
+	elif rarity == 3:
+		draw_circle(body, px * 0.46 * power, Color(0.35, 0.62, 1.0, 0.22))
+		_draw_silhouette(tex, px, 5.0 * power, Color(0.45, 0.72, 1.0, 0.4))
+	elif rarity == 6:
+		draw_circle(body, px * 0.48 * power, Color(1.0, 0.55, 0.62, 0.16))
+		draw_circle(body, px * 0.34 * power, Color(1.0, 0.95, 0.95, 0.1))
+	elif rarity == 8:
+		_draw_orbits(px, power, pet_id, false)
+	elif rarity == 9:
+		draw_circle(body, px * 0.5 * power, Color(1.0, 0.82, 0.28, 0.16))
+		_draw_wings(px, power, pet_id, true)
+	elif rarity == 10:
+		var hue := Color.from_hsv(fposmod(_fx_time() * 0.15 + float(pet_id) * 0.02, 1.0), 0.65, 1.0, 0.2)
+		draw_circle(body, px * 0.52 * power, hue)
+		_draw_wings(px, power, pet_id, false)
+
+func _draw_rarity_body(tex: Texture2D, px: float, rarity: int, power: float, pet_id: int) -> void:
+	var rect := Rect2(-px * 0.5, -px * 0.62, px, px)
+	if rarity == 0:
+		var dim := clampf(1.0 - 0.16 * power, 0.4, 1.0)
+		draw_texture_rect(tex, rect, false, Color(dim, dim, minf(1.0, dim + 0.02), 1.0))
+	elif rarity == 7 and _secret_glitching(pet_id):
+		_draw_glitch(tex, px, pet_id, power)
+	elif rarity == 3:
+		draw_texture_rect(tex, rect, false, Color(0.86, 0.93, 1.0, 1.0))
+	else:
+		draw_texture_rect(tex, rect, false)
+
+func _draw_rarity_front(px: float, rarity: int, power: float, pet_id: int) -> void:
+	if rarity == 4:
+		_draw_bubbles(px, power, pet_id)
+	elif rarity == 5:
+		_draw_sparkles(px, power, pet_id, Color("fffaf0"), Color("ffe27a"), int(8.0 * power))
+	elif rarity == 6:
+		_draw_sparkles(px, power, pet_id, Color("fff6f6"), Color("ff4a4a"), int(9.0 * power))
+	elif rarity == 8:
+		_draw_orbits(px, power, pet_id, true)
+	elif rarity == 9:
+		_draw_halo(px, power, Color("ffe9a0"), Color("f0c14a"))
+		_draw_lightning(px, power, pet_id)
+	elif rarity == 10:
+		_draw_sparkles(px, power, pet_id, _rarity_color(10, pet_id), _rarity_color(10, pet_id + 3), int(10.0 * power))
+		_draw_halo(px, power, _rarity_color(10, int(_fx_time() * 6.0)), _rarity_color(10, int(_fx_time() * 6.0) + 2))
+
+func _draw_silhouette(tex: Texture2D, px: float, radius: float, tint: Color) -> void:
+	var reach := maxf(1.0, radius)
+	for i in 8:
+		var ang := TAU * float(i) / 8.0
+		var off := Vector2(cos(ang), sin(ang)) * reach
+		draw_texture_rect(tex, Rect2(-px * 0.5 + off.x, -px * 0.62 + off.y, px, px), false, tint)
+
+func _draw_bubbles(px: float, power: float, pet_id: int) -> void:
+	var count := maxi(3, int(round(5.0 * power)))
+	for i in count:
+		var phase := fposmod(_fx_time() * 0.55 + float(pet_id) * 0.17 + float(i) * 0.23, 1.0)
+		var x := sin(float(i) * 2.3 + float(pet_id)) * px * 0.26
+		var y := -px * 0.05 - phase * px * 0.72 * power
+		var pop := 1.0
+		if phase > 0.78:
+			pop = (1.0 - phase) / 0.22
+		var rad := (3.2 + float(i % 3)) * power * pop
+		var alpha := 0.4 * (1.0 - phase * 0.35) * pop
+		draw_circle(Vector2(x, y), rad, Color(0.72, 0.42, 0.95, alpha * 0.55))
+		draw_arc(Vector2(x, y), rad + 0.5, 0.0, TAU, 12, Color(0.9, 0.78, 1.0, alpha), 1.2)
+
+func _draw_sparkles(px: float, power: float, pet_id: int, first: Color, second: Color, count: int) -> void:
+	for i in count:
+		var flicker := 0.5 + 0.5 * sin(_fx_time() * 7.0 + float(i) * 1.7 + float(pet_id))
+		if flicker < 0.4:
+			continue
+		var u := fposmod(sin(float(i) * 12.9898 + float(pet_id) * 0.17) * 43758.5453, 1.0)
+		var v := fposmod(sin(float(i) * 78.233 + float(pet_id) * 0.31) * 24634.6345, 1.0)
+		var at := Vector2(-px * 0.42 + u * px * 0.84, -px * 0.55 + v * px * 0.7)
+		var col := first if i % 2 == 0 else second
+		col.a = flicker
+		var r := (1.4 + float(i % 3) * 0.6) * power
+		draw_line(at + Vector2(-r, 0), at + Vector2(r, 0), col, 1.5)
+		draw_line(at + Vector2(0, -r), at + Vector2(0, r), col, 1.5)
+
+func _secret_glitching(pet_id: int) -> bool:
+	var span := 2.5 + float(pet_id % 4) * 0.4
+	var phase := fposmod(_fx_time() + float(pet_id) * 0.53, span)
+	return phase < 0.16
+
+func _draw_glitch(tex: Texture2D, px: float, pet_id: int, power: float) -> void:
+	var rect := Rect2(-px * 0.5, -px * 0.62, px, px)
+	draw_texture_rect(tex, rect, false)
+	var tick := int(_fx_time() * 14.0)
+	var tw := float(tex.get_width())
+	var th := float(tex.get_height())
+	for s in 4:
+		var band := (tick * 5 + s * 7 + pet_id) % 20
+		var lw := px * 0.2
+		var lh := px * 0.07
+		var lx := -px * 0.38 + fposmod(float(band) * 17.0, px * 0.62)
+		var ly := -px * 0.55 + fposmod(float(band * 3 + s * 11), px * 0.62)
+		var shift := px * 0.08 * power * (1.0 if (s + tick) % 2 == 0 else -1.0)
+		draw_rect(Rect2(lx, ly, lw, lh), Color(0.0, 0.0, 0.0, 0.94))
+		var u := clampf((lx + px * 0.5) / px, 0.0, 1.0)
+		var v := clampf((ly + px * 0.62) / px, 0.0, 1.0)
+		var src := Rect2(u * tw, v * th, minf(lw / px, 1.0 - u) * tw, minf(lh / px, 1.0 - v) * th)
+		draw_texture_rect_region(tex, Rect2(lx + shift, ly - shift * 0.2, src.size.x / tw * px, src.size.y / th * px), src)
+
+func _draw_ellipse(center: Vector2, rx: float, ry: float, rot: float, color: Color, width: float) -> void:
+	var pts := PackedVector2Array()
+	for i in 28:
+		var ang := TAU * float(i) / 28.0
+		var p := Vector2(cos(ang) * rx, sin(ang) * ry).rotated(rot)
+		pts.append(center + p)
+	pts.append(pts[0])
+	draw_polyline(pts, color, width)
+
+func _draw_orbits(px: float, power: float, pet_id: int, planets_only: bool) -> void:
+	var t := _fx_time()
+	var center := Vector2(0.0, -px * 0.3)
+	var rings: Array = [
+		[0.56, 0.18, 0.4 + t * 0.1, t * 0.85 + float(pet_id) * 0.1],
+		[0.42, 0.28, -0.35 - t * 0.08, t * 1.1 + 2.1],
+		[0.3, 0.16, 1.0 + t * 0.05, t * 1.35 + 4.2],
+	]
+	for i in rings.size():
+		var ring: Array = rings[i]
+		var rx := px * float(ring[0]) * power
+		var ry := px * float(ring[1]) * power
+		var rot := float(ring[2])
+		if not planets_only:
+			var ink := Color(0.78, 0.86, 1.0, 0.75) if i != 1 else Color(0.95, 0.84, 0.55, 0.6)
+			_draw_ellipse(center, rx, ry, rot, ink, 1.3)
+		else:
+			var spin := float(ring[3])
+			var at := center + Vector2(cos(spin) * rx, sin(spin) * ry).rotated(rot)
+			var rad := (2.6 + float(i)) * power
+			var body := Color("c4a574")
+			if i == 1:
+				body = Color("6aa0d4")
+			elif i == 2:
+				body = Color("ece7dc")
+			draw_circle(at, rad, body)
+
+func _draw_wings(px: float, power: float, pet_id: int, gold: bool) -> void:
+	var reach := px * 0.62 * power
+	for side in [-1.0, 1.0]:
+		var root := Vector2(side * px * 0.1, -px * 0.28)
+		var tip := Vector2(side * reach, -px * 0.62)
+		var mid := Vector2(side * reach * 0.92, -px * 0.32)
+		var low := Vector2(side * reach * 0.62, -px * 0.08)
+		var upper := Color("ffe08a") if gold else _rarity_color(10, pet_id + int(side) + 4)
+		var lower := Color("e0a030") if gold else _rarity_color(10, pet_id + int(side) + 1)
+		draw_colored_polygon(PackedVector2Array([root, tip, mid]), upper)
+		draw_colored_polygon(PackedVector2Array([root, mid, low]), lower)
+
+func _draw_halo(px: float, power: float, core: Color, edge: Color) -> void:
+	var pulse := 1.0 + 0.06 * sin(_fx_time() * 3.0)
+	var center := Vector2(0.0, -px * 0.74)
+	_draw_ellipse(center, px * 0.2 * power * pulse, px * 0.055 * power * pulse, 0.0, edge, 3.0 * power)
+	_draw_ellipse(center, px * 0.12 * power * pulse, px * 0.03 * power, 0.0, core, 1.5)
+
+func _draw_lightning(px: float, power: float, pet_id: int) -> void:
+	var flash := sin(_fx_time() * 18.0 + float(pet_id))
+	if flash < 0.45:
+		return
+	var col := Color(1.0, 0.92, 0.45, (flash - 0.45) / 0.55)
+	for bolt in 2:
+		var side := -1.0 if bolt == 0 else 1.0
+		var pts := PackedVector2Array()
+		var at := Vector2(side * px * 0.15, -px * 0.7)
+		pts.append(at)
+		var dir := Vector2(side, 0.35).normalized()
+		for step in 5:
+			var wobble := sin(_fx_time() * 36.0 + float(step) * 2.2 + float(bolt)) * 7.0 * power
+			at += dir * (px * 0.16 * power) + Vector2(-dir.y, dir.x) * wobble
+			pts.append(at)
+		draw_polyline(pts, col, 2.0 * power)
+
+func _paint_ghosts(tex: Texture2D, px: float, pet_id: int, power: float) -> void:
+	if not _moving_scene() or not motion_ghosts.has(pet_id):
+		return
+	var now := _fx_time()
+	var list: Array = motion_ghosts[pet_id]
+	var keep: Array = []
+	for item in list:
+		var ghost: Dictionary = item
+		var age := now - float(ghost["t"])
+		if age > 0.5 or age < 0.0:
+			continue
+		keep.append(ghost)
+		var at: Vector2 = ghost["at"]
+		var face := float(ghost["face"])
+		var fade := (1.0 - age / 0.5) * 0.4 * power
+		var col := _rarity_color(10, int(age * 18.0) + pet_id)
+		col.a = clampf(fade, 0.0, 0.55)
+		draw_set_transform(at, 0.0, Vector2(face, 1.0))
+		draw_texture_rect(tex, Rect2(-px * 0.5, -px * 0.62, px, px), false, col)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	motion_ghosts[pet_id] = keep
+
+func _remember_ghost(pet_id: int, at: Vector2, face: float) -> void:
+	var now := _fx_time()
+	if not motion_ghosts.has(pet_id):
+		motion_ghosts[pet_id] = []
+	var list: Array = motion_ghosts[pet_id]
+	if not list.is_empty():
+		var last: Dictionary = list[list.size() - 1]
+		if now - float(last["t"]) < 0.06:
+			return
+	list.append({"t": now, "at": at, "face": face})
+	if list.size() > 7:
+		list.remove_at(0)
+
+func _draw_catch_stars() -> void:
+	var age := _fx_time() - Game.star_burst_at
+	if age < 0.0 or age > 1.45:
+		return
+	var power := _effect_power(Game.star_burst_pet)
+	var origin: Vector2 = Game.star_burst
+	var count := maxi(24, int(round(52.0 * power)))
+	for i in count:
+		var fade := 1.0 - age / 1.45
+		var spread := clampf(age / 0.28, 0.0, 1.0)
+		var ang := float((i * 47) % 360) / 360.0 * TAU
+		var dist := (70.0 + float((i * 97) % 620)) * spread * power
+		var at := origin + Vector2(cos(ang), sin(ang)) * dist
+		if i % 4 == 0:
+			at = Vector2(float((i * 211) % 1280), float((i * 139) % 720))
+			at = origin.lerp(at, spread)
+		var col := _rarity_color(10, i)
+		col.a = fade
+		var r := (2.5 + float(i % 4)) * power * (0.6 + fade)
+		draw_line(at + Vector2(-r, 0), at + Vector2(r, 0), col, 2.0)
+		draw_line(at + Vector2(0, -r), at + Vector2(0, r), col, 2.0)
+		draw_line(at + Vector2(-r * 0.6, -r * 0.6), at + Vector2(r * 0.6, r * 0.6), col, 1.2)
+		draw_line(at + Vector2(r * 0.6, -r * 0.6), at + Vector2(-r * 0.6, r * 0.6), col, 1.2)
 
 func _draw_blink(px: float, color_index: int, pet_id: int) -> void:
 	var coat := Game.color_of(color_index)

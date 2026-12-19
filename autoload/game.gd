@@ -34,6 +34,9 @@ var outing_acc := 0.0
 var workers_open := false
 var hall_pick := -1
 var settings := ConfigFile.new()
+var star_burst := Vector2(-10000, -10000)
+var star_burst_at := -10.0
+var star_burst_pet := -1
 
 func _ready() -> void:
 	rng.randomize()
@@ -767,8 +770,14 @@ func _tap_animal(index: int) -> void:
 		changed.emit()
 		return
 	var id := int(animal["id"])
+	var where := Vector2(float(animal["x"]), float(animal["y"]))
+	var rarity := int(creatures[id]["rarity"])
 	animal["alive"] = false
 	_apply_catch(id)
+	if rarity == 10:
+		star_burst = where
+		star_burst_at = float(Time.get_ticks_msec()) * 0.001
+		star_burst_pet = id
 	if int(save["tutorial_step"]) == 1:
 		save["tutorial_step"] = 2
 	changed.emit()
