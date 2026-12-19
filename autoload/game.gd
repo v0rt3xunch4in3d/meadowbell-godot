@@ -85,6 +85,7 @@ func _process(delta: float) -> void:
 		while spawn_acc >= 1.0:
 			spawn_acc -= 1.0
 			_spawn_tick()
+		_tick_gifts()
 	_tick_train(delta)
 	_tick_outing(delta)
 	_tick_runs(delta)
@@ -104,6 +105,8 @@ func click_world(pos: Vector2) -> void:
 		var hit: int = _animal_at(pos)
 		if hit >= 0:
 			_tap_animal(hit)
+			return
+		if _claim_gift_at(pos):
 			return
 	elif scene_id == "farm":
 		var building: int = _building_at(pos)
@@ -277,6 +280,9 @@ func tend(pet_id: int) -> void:
 	rest[pet_id] = Time.get_unix_time_from_system() + seconds
 	save["beds"][bed] = pet_id
 	save["cares_done"] = int(save.get("cares_done", 0)) + 1
+	if int(save["cares_done"]) > 1 and rng.randf() < 0.08:
+		var early: int = maxi(4, int(seconds / 2))
+		_kick_map()[str(pet_id)] = Time.get_unix_time_from_system() + float(early)
 	_fill_party_gaps()
 	if int(save["tutorial_step"]) == 4:
 		save["tutorial_step"] = 6
@@ -532,7 +538,8 @@ func soonest() -> Dictionary:
 			continue
 		if str(plot.get("seed", "")) == "":
 			continue
-		var grow_left := float(plot.get("ready", 0)) - now
+		var shown := float(plot.get("show", plot.get("ready", 0)))
+		var grow_left := shown - now
 		if grow_left <= 0.0:
 			return {"place": "garden", "text": "A crop is ready.", "left": 0.0}
 		if grow_left < best_left:
@@ -559,6 +566,10 @@ func soonest() -> Dictionary:
 			best = {"place": "arena", "text": "A passive fight is running.", "left": 9999.0}
 	if best.is_empty() and nudge_left > 0.0 and nudge_place != "":
 		best = {"place": nudge_place, "text": nudge_text, "left": nudge_left}
+	if best.is_empty():
+		var home := _home_wait_id()
+		if home >= 0 and home < creatures.size():
+			best = {"place": "hall", "text": "%s is home. The party is full." % str(creatures[home]["name"]), "left": 9999.0}
 	return best
 
 func _span_label(seconds: int) -> String:
@@ -789,22 +800,29 @@ func _spawn_tick() -> void:
 		if animal["alive"]:
 			count += 1
 	if count >= cap:
+		_maybe_gift()
 		return
 	if rng.randf() > (0.22 if portal_left() > 0 else 0.10):
+		_maybe_gift()
 		return
 	var bushes: int = bush_count()
 	if bushes <= 0:
+		_maybe_gift()
 		return
 	var start: int = rng.randi_range(0, bushes - 1)
+	var spawned := false
 	for n in range(bushes):
 		var i: int = (start + n) % bushes
 		if _tuft_busy(i):
 			continue
 		var id: int = _pick_basic()
 		if id < 0:
-			return
+			break
 		_queue_rustle(id, i)
-		return
+		spawned = true
+		break
+	if not spawned:
+		_maybe_gift()
 
 func _ensure_one_animal() -> void:
 	for animal in alive:
@@ -870,7 +888,9 @@ func _tap_animal(index: int) -> void:
 	var where := Vector2(float(animal["x"]), float(animal["y"]))
 	var rarity := int(creatures[id]["rarity"])
 	animal["alive"] = false
-	_apply_catch(id)
+	var duplicate := _apply_catch(id)
+	if duplicate:
+		_maybe_friend(where)
 	if rarity == 10:
 		star_burst = where
 		star_burst_at = float(Time.get_ticks_msec()) * 0.001
@@ -880,8 +900,9 @@ func _tap_animal(index: int) -> void:
 	changed.emit()
 	write_save()
 
-func _apply_catch(id: int) -> void:
+func _apply_catch(id: int) -> bool:
 	var times: Array = save["times"]
+	var duplicate := int(times[id]) > 0
 	times[id] = int(times[id]) + 1
 	save["total_catches"] = int(save["total_catches"]) + 1
 	var creature: Dictionary = creatures[id]
@@ -914,6 +935,7 @@ func _apply_catch(id: int) -> void:
 	if int(save["total_catches"]) >= 100:
 		_grant("catches100")
 	_try_join_party(id)
+	return duplicate
 
 func _grant(deed_id: String) -> void:
 	if save["achievements"].has(deed_id):
@@ -943,10 +965,27 @@ func _release_rested() -> void:
 	var now := Time.get_unix_time_from_system()
 	var rest: Array = save["rest_until"]
 	var changed_any := false
+	for id in _due_kicks(now):
+		if id < 0 or id >= rest.size():
+			continue
+		rest[id] = 0
+		_clear_bed(id)
+		if id < creatures.size():
+			tell("%s kicked the blanket off." % str(creatures[id]["name"]))
+		if int(save["awakened"][id]) <= 0:
+			var rarity := int(creatures[id]["rarity"])
+			if int(save["care"][id]) >= int(data["care_needs"][rarity]):
+				_finish_awaken(id)
+			else:
+				_try_join_party(id)
+		else:
+			_try_join_party(id)
+		changed_any = true
 	for i in range(rest.size()):
 		if float(rest[i]) <= 0.0 or float(rest[i]) > now:
 			continue
 		rest[i] = 0
+		_kick_map().erase(str(i))
 		_try_join_party(i)
 		if int(save["awakened"][i]) > 0:
 			continue
@@ -1521,6 +1560,12 @@ func _heal_field() -> void:
 		save["saved_notes"] = []
 	if not save.has("mine_trips"):
 		save["mine_trips"] = 1 if int(save.get("mine_best", 0)) > 0 else 0
+	if typeof(save.get("kicks")) != TYPE_DICTIONARY:
+		save["kicks"] = {}
+	if typeof(save.get("gifts")) != TYPE_ARRAY:
+		save["gifts"] = []
+	if not save.has("home_wait"):
+		save["home_wait"] = -1
 	_heal_roster()
 	_fill_party_gaps()
 	_sync_train_ids()
@@ -2080,7 +2125,9 @@ func _pay_drill(drill: Dictionary) -> void:
 		_remember("%s had a great workout" % pet_name)
 	else:
 		_remember("%s finished training. +%d XP, +%d treats." % [pet_name, xp, treats])
-	_try_join_party(pet_id)
+	if not _try_join_party(pet_id):
+		save["home_wait"] = pet_id
+		_remember("%s is home. The party is full." % pet_name)
 
 func _train_rate(id: int) -> float:
 	var rarity := 0
@@ -2139,16 +2186,25 @@ func tend_plot(index: int) -> void:
 			save["active_seed"] = ""
 		plot["seed"] = armed
 		var grow: int = 120 if armed == "corn" else grow_seconds()
-		plot["ready"] = now + float(grow)
+		var fast := int(save.get("tutorial_step", 0)) >= 6 and rng.randf() < 0.1
+		plot["fast"] = fast
+		plot["show"] = now + float(grow)
+		plot["ready"] = now + float(grow if not fast else maxi(8, int(float(grow) * 0.4)))
 		tell("%s planted." % armed.capitalize())
 	elif float(plot.get("ready", 0)) <= now:
 		var grown := str(plot.get("seed", "tomato"))
 		var pay: int = 30 if grown == "corn" else 10
+		var sprouted: bool = bool(plot.get("fast", false))
 		plot["seed"] = ""
 		plot["ready"] = 0
+		plot["show"] = 0
+		plot["fast"] = false
 		save["treats"] = int(save["treats"]) + pay
 		_grant_group(_free_awakened(2), 3)
-		tell("Picked. +%d treats." % pay)
+		if sprouted:
+			tell("It sprouted fast. +%d treats." % pay)
+		else:
+			tell("Picked. +%d treats." % pay)
 		if not save["achievements"].has("garden"):
 			_grant("garden")
 	else:
@@ -2189,7 +2245,8 @@ func plot_label(index: int) -> String:
 			return "Empty plot"
 		return "Plant\n%s" % armed
 	var name := str(plot.get("seed", "")).capitalize()
-	var left: int = int(ceil(float(plot.get("ready", 0)) - Time.get_unix_time_from_system()))
+	var shown := float(plot.get("show", plot.get("ready", 0)))
+	var left: int = int(ceil(shown - Time.get_unix_time_from_system()))
 	if left > 0:
 		return "%s\n%d:%02d" % [name, left / 60, left % 60]
 	return "%s\nReady" % name
@@ -2916,6 +2973,140 @@ func upgrade_garden() -> void:
 	changed.emit()
 	write_save()
 
+func _kick_map() -> Dictionary:
+	if typeof(save.get("kicks")) != TYPE_DICTIONARY:
+		save["kicks"] = {}
+	return save["kicks"]
+
+func _due_kicks(now: float) -> Array:
+	var kicks := _kick_map()
+	var due: Array = []
+	for key in kicks.keys():
+		if float(kicks[key]) <= now:
+			due.append(int(key))
+	for id in due:
+		kicks.erase(str(id))
+	return due
+
+func _home_wait_id() -> int:
+	var pet := int(save.get("home_wait", -1))
+	if pet < 0 or pet >= creatures.size() or pet >= save["times"].size() or int(save["times"][pet]) <= 0:
+		return -1
+	if in_roster(pet):
+		save["home_wait"] = -1
+		return -1
+	return pet
+
+func swap_home(out_id: int) -> void:
+	var home := _home_wait_id()
+	if home < 0:
+		tell("Nobody is waiting.")
+		return
+	if not in_roster(out_id):
+		return
+	var busy := job_of(out_id)
+	if busy != "":
+		tell("%s is %s." % [str(creatures[out_id]["name"]), busy])
+		return
+	if job_of(home) != "":
+		tell("%s is %s." % [str(creatures[home]["name"]), job_of(home)])
+		return
+	save["roster"].erase(out_id)
+	save["roster"].append(home)
+	save["home_wait"] = -1
+	tell("%s steps in. %s steps out." % [str(creatures[home]["name"]), str(creatures[out_id]["name"])])
+	changed.emit()
+	write_save()
+
+func _maybe_friend(where: Vector2) -> void:
+	if int(save.get("tutorial_step", 0)) < 6 or rng.randf() > 0.035:
+		return
+	var count := 0
+	for animal in alive:
+		if animal["alive"]:
+			count += 1
+	var cap: int = 1 if int(save.get("tutorial_step", 0)) < 6 else mini(4, 2 + int(_awakened_count() / 2))
+	if count >= cap + 1:
+		return
+	var id := _pick_basic()
+	if id < 0:
+		return
+	var spot := where + Vector2(rng.randf_range(-48.0, 48.0), rng.randf_range(-36.0, 36.0))
+	_activate(id, spot)
+	tell("Someone else was in the grass.")
+
+func _maybe_gift() -> void:
+	if int(save.get("tutorial_step", 0)) < 6 or rng.randf() > 0.004:
+		return
+	if _gift_waiting():
+		return
+	var bushes: int = bush_count()
+	if bushes <= 0:
+		return
+	var start: int = rng.randi_range(0, bushes - 1)
+	for n in range(bushes):
+		var i: int = (start + n) % bushes
+		if _tuft_busy(i):
+			continue
+		rustle.append({"id": -1, "tuft": i, "t": 1.6, "leaf": 0.0, "gift": true})
+		_burst_leaves(i, 14)
+		return
+
+func _gift_waiting() -> bool:
+	if not _gift_list().is_empty():
+		return true
+	for item in rustle:
+		if bool(item.get("gift", false)):
+			return true
+	return false
+
+func _gift_list() -> Array:
+	if typeof(save.get("gifts")) != TYPE_ARRAY:
+		save["gifts"] = []
+	return save["gifts"]
+
+func _drop_gift(tuft: int) -> void:
+	_gift_list().append({"tuft": tuft, "until": Time.get_unix_time_from_system() + 25.0})
+
+func _tick_gifts() -> void:
+	var now := Time.get_unix_time_from_system()
+	var keep: Array = []
+	for item in _gift_list():
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		if float(item.get("until", 0)) > now:
+			keep.append(item)
+	save["gifts"] = keep
+
+func gift_points() -> Array:
+	var out: Array = []
+	for item in _gift_list():
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		out.append(_tuft_pos(int(item.get("tuft", 0))))
+	return out
+
+func _claim_gift_at(pos: Vector2) -> bool:
+	var gifts := _gift_list()
+	for i in range(gifts.size()):
+		var item: Dictionary = gifts[i]
+		if pos.distance_to(_tuft_pos(int(item.get("tuft", 0)))) > 58.0:
+			continue
+		gifts.remove_at(i)
+		save["gifts"] = gifts
+		if rng.randf() < 0.5:
+			var pay := rng.randi_range(3, 6)
+			save["treats"] = int(save["treats"]) + pay
+			tell("The bush was hiding %d treats." % pay)
+		else:
+			var bag: Dictionary = save["seeds"]
+			bag["tomato"] = int(bag.get("tomato", 0)) + 1
+			tell("The bush was hiding a tomato seed.")
+		changed.emit()
+		write_save()
+		return true
+	return false
+
 func _queue_rustle(id: int, tuft: int) -> void:
 	var spot: Dictionary = {"id": id, "tuft": tuft, "t": _rustle_time(id), "leaf": 0.0}
 	rustle.append(spot)
@@ -2934,6 +3125,9 @@ func _tuft_busy(index: int) -> bool:
 		var row: Dictionary = item
 		if int(row["tuft"]) == index:
 			return true
+	for item in _gift_list():
+		if typeof(item) == TYPE_DICTIONARY and int(item.get("tuft", -1)) == index:
+			return true
 	return false
 
 func _tick_rustle(delta: float) -> void:
@@ -2948,7 +3142,10 @@ func _tick_rustle(delta: float) -> void:
 			row["leaf"] = float(row["leaf"]) - 0.12
 			_burst_leaves(int(row["tuft"]), 6)
 		if float(row["t"]) <= 0.0:
-			_activate(int(row["id"]), _tuft_pos(int(row["tuft"])))
+			if bool(row.get("gift", false)):
+				_drop_gift(int(row["tuft"]))
+			else:
+				_activate(int(row["id"]), _tuft_pos(int(row["tuft"])))
 		else:
 			keep.append(row)
 	rustle = keep

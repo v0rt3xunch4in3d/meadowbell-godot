@@ -346,6 +346,11 @@ func _draw_bushes() -> void:
 	for i in range(count):
 		var pos: Vector2 = Game._tuft_pos(i)
 		draw_texture_rect(tex, Rect2(pos.x - 56, pos.y - 60, 112, 112), false)
+	var pulse: float = 0.55 + 0.45 * abs(sin(float(Time.get_ticks_msec()) * 0.008))
+	for spot in Game.gift_points():
+		var at: Vector2 = spot
+		draw_circle(at + Vector2(0, -18), 7.0, Color(0.95, 0.82, 0.35, pulse))
+		draw_circle(at + Vector2(0, -18), 3.0, Color(1, 0.96, 0.75, pulse))
 
 func _draw_leaves() -> void:
 	for item in Game.leaves:
@@ -2513,6 +2518,15 @@ func _fill_party() -> void:
 	note.add_theme_font_size_override("font_size", 14)
 	note.add_theme_color_override("font_color", Color("f4efe2"))
 	party_active.add_child(note)
+	var home := Game._home_wait_id()
+	if home >= 0 and home < Game.creatures.size():
+		var waiting := Label.new()
+		waiting.text = "%s is home. Swap puts them in and benches that pet." % str(Game.creatures[home]["name"])
+		waiting.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		waiting.custom_minimum_size = Vector2(220, 48)
+		waiting.add_theme_font_size_override("font_size", 13)
+		waiting.add_theme_color_override("font_color", Color("f6e27a"))
+		party_active.add_child(waiting)
 	if active.is_empty():
 		var empty := Label.new()
 		empty.text = "Click a caught pet on the bench."
@@ -2564,6 +2578,13 @@ func _party_row(pet_id: int, active: bool) -> HBoxContainer:
 	if not button.disabled:
 		button.pressed.connect(Game.toggle_roster.bind(pet_id))
 	line.add_child(button)
+	if active and Game._home_wait_id() >= 0 and busy == "":
+		var swap := Button.new()
+		swap.text = "Swap"
+		swap.custom_minimum_size = Vector2(64, 28)
+		swap.add_theme_font_size_override("font_size", 13)
+		swap.pressed.connect(Game.swap_home.bind(pet_id))
+		line.add_child(swap)
 	return line
 
 func _build_deeds() -> void:
