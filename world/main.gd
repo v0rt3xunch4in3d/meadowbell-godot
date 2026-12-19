@@ -112,6 +112,7 @@ var deed_tab_buttons: Array = []
 var _deed_dragging := false
 var bush_tex: Array = []
 var cat_tex: Array = []
+var dog_tex: Array = []
 var icon_heart: Texture2D
 var icon_swords: Texture2D
 var icon_shield: Texture2D
@@ -146,6 +147,7 @@ func _ready() -> void:
 		_opt_tex("res://art/bushes/gold.png"),
 	]
 	cat_tex = _load_cats()
+	dog_tex = _load_dogs()
 	icon_heart = _opt_tex("res://art/icons/heart.png")
 	icon_swords = _opt_tex("res://art/icons/swords.png")
 	icon_shield = _opt_tex("res://art/icons/shield.png")
@@ -259,15 +261,21 @@ func _png_bytes(path: String) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 func _load_cats() -> Array:
+	return _load_pack("res://art/pets", "res://world/cat_art.gd")
+
+func _load_dogs() -> Array:
+	return _load_pack("res://art/dogs", "res://world/dog_art.gd")
+
+func _load_pack(folder: String, script_path: String) -> Array:
 	var coats: Array = ["cream", "white", "black", "gray", "orange", "brown", "gold", "blue", "pink", "green", "tan", "silver", "rust", "lilac", "mint", "navy", "peach", "sand"]
 	var helper = null
-	if ResourceLoader.exists("res://world/cat_art.gd"):
-		var packed: Resource = load("res://world/cat_art.gd")
+	if ResourceLoader.exists(script_path):
+		var packed: Resource = load(script_path)
 		if packed is GDScript and (packed as GDScript).can_instantiate():
 			helper = (packed as GDScript).new()
 	var out: Array = []
 	for coat in coats:
-		var tex: Texture2D = _png_bytes("res://art/pets/%s.png" % str(coat))
+		var tex: Texture2D = _png_bytes("%s/%s.png" % [folder, str(coat)])
 		if tex == null and helper != null:
 			tex = helper.make(str(coat))
 		out.append(tex)
@@ -642,15 +650,21 @@ func _map_label(pos: Vector2, text: String) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("d7c7a1"))
 
 func _cat_sprite(pet_id: int) -> Texture2D:
-	if pet_id < 0 or pet_id >= Game.creatures.size() or cat_tex.is_empty():
+	if pet_id < 0 or pet_id >= Game.creatures.size():
 		return null
 	var creature: Dictionary = Game.creatures[pet_id]
-	if int(creature.get("species", 0)) > 1:
+	var species: int = int(creature.get("species", 0))
+	var pack: Array = cat_tex
+	if species == 2 or species == 3:
+		pack = dog_tex
+	elif species > 1:
+		return null
+	if pack.is_empty():
 		return null
 	var color_index: int = int(creature.get("color", 0))
-	if color_index < 0 or color_index >= cat_tex.size():
+	if color_index < 0 or color_index >= pack.size():
 		return null
-	return cat_tex[color_index] as Texture2D
+	return pack[color_index] as Texture2D
 
 func _draw_creature(pos: Vector2, color_index: int, scale: float, pet_id: int = -1) -> void:
 	var tex := _cat_sprite(pet_id)
